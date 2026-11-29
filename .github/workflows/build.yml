@@ -1,0 +1,108 @@
+name: Build installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows NSIS (x64)
+            artifact: InRar-Windows-x64
+            os: windows-latest
+            args: ""
+            paths: |
+              src-tauri/target/release/bundle/nsis/*.exe
+
+          - name: Linux AppImage + DEB (x64)
+            artifact: InRar-Linux-x64
+            os: ubuntu-22.04
+            args: ""
+            paths: |
+              src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/deb/*.deb
+
+          - name: macOS DMG (Apple Silicon)
+            artifact: InRar-macOS-arm64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+            paths: |
+              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+
+          - name: macOS DMG (Intel)
+            artifact: InRar-macOS-x64
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+            paths: |
+              src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Windows NSIS installer
+        if: runner.os == 'Windows'
+        run: npm run build:setup:nsis
+
+      - name: Build Linux AppImage and DEB packages
+        if: runner.os == 'Linux'
+        run: npm run build:setup:linux
+
+      - name: Build macOS DMG
+        if: runner.os == 'macOS'
+        run: npm run build:setup:dmg -- ${{ matrix.args }}
+
+      - name: Upload ${{ matrix.name }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
+          retention-days: 30

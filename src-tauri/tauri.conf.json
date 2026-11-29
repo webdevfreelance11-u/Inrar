@@ -1,0 +1,147 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "InRar",
+  "version": "0.1.0",
+  "identifier": "com.inrar.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "InRar",
+        "width": 1000,
+        "height": 680,
+        "minWidth": 780,
+        "minHeight": 520,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "nsis",
+    "publisher": "InRar",
+    "category": "Utility",
+    "shortDescription": "Free and open-source archive manager",
+    "longDescription": "InRar opens and extracts RAR, ZIP, 7Z, TAR, ISO, CAB and compressed TAR archives, and creates ZIP, 7Z and TAR archives.",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["zip"],
+        "name": "InRar.zip",
+        "description": "ZIP archive",
+        "mimeType": "application/zip"
+      },
+      {
+        "ext": ["rar"],
+        "name": "InRar.rar",
+        "description": "RAR archive",
+        "mimeType": "application/vnd.rar"
+      },
+      {
+        "ext": ["7z"],
+        "name": "InRar.7z",
+        "description": "7-Zip archive",
+        "mimeType": "application/x-7z-compressed"
+      },
+      {
+        "ext": ["tar"],
+        "name": "InRar.tar",
+        "description": "TAR archive",
+        "mimeType": "application/x-tar"
+      },
+      {
+        "ext": ["gz"],
+        "name": "InRar.gz",
+        "description": "GZIP compressed file",
+        "mimeType": "application/gzip"
+      },
+      {
+        "ext": ["tgz"],
+        "name": "InRar.tgz",
+        "description": "GZIP compressed TAR archive",
+        "mimeType": "application/gzip"
+      },
+      {
+        "ext": ["bz2"],
+        "name": "InRar.bz2",
+        "description": "BZIP2 compressed file",
+        "mimeType": "application/x-bzip2"
+      },
+      {
+        "ext": ["tbz2"],
+        "name": "InRar.tbz2",
+        "description": "BZIP2 compressed TAR archive",
+        "mimeType": "application/x-bzip2"
+      },
+      {
+        "ext": ["xz"],
+        "name": "InRar.xz",
+        "description": "XZ compressed file",
+        "mimeType": "application/x-xz"
+      },
+      {
+        "ext": ["txz"],
+        "name": "InRar.txz",
+        "description": "XZ compressed TAR archive",
+        "mimeType": "application/x-xz"
+      },
+      {
+        "ext": ["zst"],
+        "name": "InRar.zst",
+        "description": "Zstandard compressed file",
+        "mimeType": "application/zstd"
+      },
+      {
+        "ext": ["tzst"],
+        "name": "InRar.tzst",
+        "description": "Zstandard compressed TAR archive",
+        "mimeType": "application/zstd"
+      },
+      {
+        "ext": ["iso"],
+        "name": "InRar.iso",
+        "description": "ISO 9660 disc image",
+        "mimeType": "application/x-iso9660-image"
+      },
+      {
+        "ext": ["cab"],
+        "name": "InRar.cab",
+        "description": "Microsoft Cabinet archive",
+        "mimeType": "application/vnd.ms-cab-compressed"
+      },
+      {
+        "ext": ["jar"],
+        "name": "InRar.jar",
+        "description": "Java archive",
+        "mimeType": "application/java-archive"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "both",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "template": "windows/installer.nsi"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  }
+}
