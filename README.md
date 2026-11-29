@@ -94,7 +94,7 @@ sudo apt-get install -y \
 - Linux: AppImage and `.deb`
 - macOS: `.dmg` for Apple Silicon and Intel
 
-It runs on a manual workflow dispatch or when a `v*` tag is pushed. Each platform's files are uploaded as a GitHub Actions artifact. macOS DMGs are unsigned unless signing/notarization secrets are configured.
+It runs on a manual workflow dispatch or when a `v*` tag is pushed. Each platform's files are uploaded as a temporary GitHub Actions artifact, and tagged builds are also published as permanent assets on the GitHub Release for that tag. macOS DMGs are unsigned unless signing/notarization secrets are configured.
 
 ## Installer integration
 
