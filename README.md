@@ -67,22 +67,23 @@ npm run build:setup:linux
 # macOS: .dmg
 npm run build:setup:dmg
 
-# macOS with an explicit architecture
+# macOS with an explicit architecture, only when cross-compiling locally
 npm run build:setup:dmg -- --target aarch64-apple-darwin
 npm run build:setup:dmg -- --target x86_64-apple-darwin
 ```
+
+GitHub Actions uses native macOS runners, so no explicit `--target` is needed there.
 
 On Linux, install the Tauri system dependencies first:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y \
-  build-essential curl wget file \
+  build-essential curl wget file pkg-config \
   libwebkit2gtk-4.1-dev \
   libayatana-appindicator3-dev \
-  libappindicator3-dev \
   librsvg2-dev libxdo-dev libssl-dev \
-  patchelf xdg-utils
+  patchelf libfuse2 xdg-utils
 ```
 
 ### GitHub Actions
