@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Download InRar installers for Windows, Linux, and macOS and learn about features and requirements.">
-  <title>InRar — Download and Information</title>
+  <meta name="description" content="Download the latest InRar installers for Windows, Linux and macOS. Browse nested archives in one window, copy files straight out of an archive, and manage ZIP passwords.">
+  <title>InRar — Download, Features and Release Notes</title>
   <style>
     :root {
       color-scheme: dark;
@@ -201,6 +201,14 @@
     }
 
     .info-item span { color: var(--muted); font-size: 14px; }
+    .info-item a { color: var(--accent); text-decoration: none; }
+    .info-item a:hover { text-decoration: underline; }
+
+    code {
+      color: #d8e7ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92em;
+    }
 
     .subhead {
       margin: 30px 0 12px;
@@ -266,8 +274,8 @@
       font-size: 14px;
     }
 
-    .notice a, .footer a { color: var(--accent); text-decoration: none; }
-    .notice a:hover, .footer a:hover { text-decoration: underline; }
+    .notice a, .notes a, .footer a { color: var(--accent); text-decoration: none; }
+    .notice a:hover, .notes a:hover, .footer a:hover { text-decoration: underline; }
 
     .grid {
       display: grid;
@@ -363,10 +371,11 @@
     </header>
 
     <section class="hero">
-      <span class="badge"><span class="dot"></span> Version 0.1.0</span>
+      <span class="badge"><span class="dot"></span> Latest main build · 0.1.0</span>
       <h1>Download <span class="gradient">InRar</span></h1>
       <p class="subtitle">
         A free and open-source archive manager with a WinRAR-style interface, built for Windows, Linux and macOS.
+        Browse archives inside archives, copy files straight to any folder, and set or remove ZIP passwords without leaving the app.
       </p>
       <div class="hero-actions">
         <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_x64-setup.exe">
@@ -387,13 +396,18 @@
       <div class="panel">
         <p class="intro">
           InRar is built with Tauri 2, Rust and React/TypeScript. Heavy archive work runs on background threads and streams file data,
-          so large archives do not freeze the window.
+          so large archives do not freeze the window. The latest builds below are produced automatically from
+          <code>main</code> and include nested archive browsing, file clipboard copy and ZIP password management.
         </p>
 
         <div class="info-grid">
           <div class="info-item">
-            <strong>Version</strong>
-            <span>0.1.0 · tagged release v0.1.0</span>
+            <strong>Application version</strong>
+            <span>0.1.0 · latest build from <code>main</code></span>
+          </div>
+          <div class="info-item">
+            <strong>Installer source</strong>
+            <span>Built by GitHub Actions and stored in the <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a></span>
           </div>
           <div class="info-item">
             <strong>Platforms</strong>
@@ -417,6 +431,34 @@
           </div>
         </div>
 
+        <h3 class="subhead">What’s new in this build</h3>
+        <div class="info-grid">
+          <div class="info-item">
+            <strong>Nested archives, one window</strong>
+            <span>Double-click a ZIP, 7z, RAR or other archive inside an archive to browse it in InRar. The Back button returns to the parent archive.</span>
+          </div>
+          <div class="info-item">
+            <strong>Copy files to any folder</strong>
+            <span>Select files and press Ctrl+C, or use Commands → Copy / the right-click menu. The files are placed on the OS clipboard as real files, ready to paste in Explorer or Finder.</span>
+          </div>
+          <div class="info-item">
+            <strong>ZIP password control</strong>
+            <span>Open protected archives with a password prompt, and set, change or remove the password for ZIP/JAR archives from inside the app.</span>
+          </div>
+          <div class="info-item">
+            <strong>Smarter adding to ZIP</strong>
+            <span>Adding files to an existing ZIP keeps the existing entries and inserts the new files into the folder you are currently browsing.</span>
+          </div>
+          <div class="info-item">
+            <strong>Built-in preview</strong>
+            <span>Text and image files open in the InRar viewer instead of a separate app window. “Open with default app” is available when you need it.</span>
+          </div>
+          <div class="info-item">
+            <strong>Sharper icons</strong>
+            <span>The Windows setup, app, archive-type and ISO icons were regenerated from the high-resolution source artwork.</span>
+          </div>
+        </div>
+
         <h3 class="subhead">Features</h3>
         <ul class="features">
           <li>Open, browse, test and extract ZIP/JAR, including AES-encrypted ZIP entries</li>
@@ -424,17 +466,20 @@
           <li>Open 7z archives, including AES-256 and encrypted headers</li>
           <li>Handle TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ and TAR.ZST/TZST</li>
           <li>Read single-file GZIP, BZIP2, XZ and Zstandard streams</li>
+          <li>Browse nested archives inside the current window and go Back to the parent archive</li>
+          <li>Copy selected files to the OS clipboard and paste them into any folder</li>
           <li>Create ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST archives</li>
-          <li>Password prompt with automatic retry when the backend reports a password requirement</li>
+          <li>Password prompt with automatic retry, plus set/change/remove for ZIP/JAR passwords</li>
           <li>WinRAR-style toolbar: Add, Extract To, Test, View, Delete, Find, Wizard, Info, VirusScan, Comment and SFX</li>
           <li>File, Commands, Tools, Favorites, Options and Help menus</li>
-          <li>Address bar, sortable and resizable file table, alternating rows and native Windows styling</li>
+          <li>Address bar, Back navigation, sortable and resizable file table, alternating rows and native Windows styling</li>
           <li>Light and dark themes</li>
           <li>Ctrl/Shift multi-selection, context menu, drag and drop, folder navigation</li>
           <li>Recent files and Favorites</li>
           <li>Extract dialog with destination, overwrite mode, selected-only/all and archive-named-folder options</li>
-          <li>Create dialog with format, compression level, password, split volumes and append support</li>
-          <li>Test report, text/image viewer, find, archive info/properties, delete and rename for ZIP archives</li>
+          <li>Create dialog with format, compression level, password, split volumes, append and current-folder support</li>
+          <li>Built-in text/image viewer with an option to open a file in its default app</li>
+          <li>Test report, find, archive info/properties, delete and rename for ZIP archives</li>
           <li>Progress dialog with percent, speed, elapsed time, remaining time and Cancel</li>
           <li>Safe extraction: absolute paths, drive prefixes, traversal, NUL bytes and alternate data streams are rejected</li>
         </ul>
@@ -469,9 +514,9 @@
 
         <p class="notes">
           <strong>Note:</strong> All installers are built automatically by GitHub Actions and copied into the
-          <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a>.
-          Tagged builds are also published as permanent assets on the
-          <a href="https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.
+          <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a>, so the download
+          buttons above always point at the newest successful build. Tagged builds are also published as permanent
+          assets on the <a href="https://github.com/webdevfreelance11-u/Inrar/releases">GitHub Releases page</a>.
         </p>
       </div>
     </section>
