@@ -1,0 +1,168 @@
+name: Build installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which installer(s) to build"
+        required: true
+        default: windows
+        type: choice
+        options:
+          - windows
+          - linux
+          - macos
+          - linux-mac
+          - all
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+
+# A newer push makes an older run obsolete. Cancelling it frees the runner
+# immediately instead of letting two builds compete for the same cache.
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Job-level `if` is evaluated before the matrix is applied, so the platform
+  # selection has to happen in a separate job that emits a dynamic matrix.
+  prepare:
+    name: Select build platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Choose platforms
+        id: select
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          WIN='{"name":"Windows NSIS (x64)","group":"windows","artifact":"InRar-Windows-x64","os":"windows-latest","paths":"src-tauri/target/release/bundle/nsis/*.exe"}'
+          LIN='{"name":"Linux AppImage + DEB (x64)","group":"linux","artifact":"InRar-Linux-x64","os":"ubuntu-22.04","paths":"src-tauri/target/release/bundle/appimage/*.AppImage\nsrc-tauri/target/release/bundle/deb/*.deb"}'
+          ARM='{"name":"macOS DMG (Apple Silicon)","group":"macos","artifact":"InRar-macOS-arm64","os":"macos-15","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
+          INTEL='{"name":"macOS DMG (Intel)","group":"macos","artifact":"InRar-macOS-x64","os":"macos-15-intel","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
+
+          if [[ "$REF" == refs/tags/v* || "$PLATFORM" == "all" ]]; then
+            MATRIX="[$WIN,$LIN,$ARM,$INTEL]"
+          elif [[ "$EVENT" == "workflow_dispatch" ]]; then
+            case "$PLATFORM" in
+              linux)      MATRIX="[$LIN]" ;;
+              macos)      MATRIX="[$ARM,$INTEL]" ;;
+              linux-mac)  MATRIX="[$LIN,$ARM,$INTEL]" ;;
+              *)          MATRIX="[$WIN]" ;;
+            esac
+          else
+            # Normal push: only the Windows installer, ready in ~4 minutes
+            # instead of waiting ~10 minutes for every macOS runner.
+            MATRIX="[$WIN]"
+          fi
+
+          printf 'matrix=%s\n' "$MATRIX" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            wget \
+            file \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            libfuse2 \
+            xdg-utils
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Windows NSIS installer
+        if: runner.os == 'Windows'
+        run: npm run build:setup:nsis
+
+      - name: Build Linux AppImage and DEB packages
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run build:setup:linux
+
+      - name: Build macOS DMG
+        if: runner.os == 'macOS'
+        run: npm run build:setup:dmg
+
+      - name: Upload ${{ matrix.name }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish permanent GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish installers to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.AppImage
+            artifacts/**/*.deb
+            artifacts/**/*.dmg
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Download InRar installers for Windows, Linux, and macOS and learn about features and requirements.">
+  <title>InRar — Download and Information</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #141b30;
+      --panel-2: #1b2541;
+      --text: #f4f7ff;
+      --muted: #aab6d3;
+      --accent: #6ea8ff;
+      --accent-2: #8d7cff;
+      --ok: #54d6a0;
+      --warn: #ffcc66;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% 0%, rgba(110, 168, 255, 0.18), transparent 35%),
+        radial-gradient(circle at 85% 10%, rgba(141, 124, 255, 0.16), transparent 35%),
+        var(--bg);
+      line-height: 1.55;
+    }
+
+    a { color: inherit; }
+
+    .wrap {
+      width: min(1080px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 38px 0 48px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 58px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-size: 18px;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #071022;
+      font-size: 17px;
+    }
+
+    .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .nav a {
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .nav a:hover { color: var(--text); border-color: rgba(110, 168, 255, 0.45); }
+
+    .hero { text-align: center; margin-bottom: 54px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 12px rgba(84, 214, 160, 0.8);
+    }
+
+    h1 {
+      margin: 18px 0 10px;
+      font-size: clamp(38px, 7vw, 64px);
+      line-height: 1;
+      letter-spacing: -0.04em;
+    }
+
+    .gradient {
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .subtitle {
+      margin: 0 auto;
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 17px;
+    }
+
+    section { margin-bottom: 56px; scroll-margin-top: 24px; }
+
+    .section-head {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .panel {
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: linear-gradient(180deg, var(--panel-2), var(--panel));
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+    }
+
+    .intro {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .info-item {
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.18);
+    }
+
+    .info-item strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 14px;
+    }
+
+    .info-item span { color: var(--muted); font-size: 14px; }
+
+    .subhead {
+      margin: 30px 0 12px;
+      font-size: 18px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 10px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .features li {
+      padding: 13px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.18);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .features li::before {
+      content: "✓";
+      margin-right: 9px;
+      color: var(--ok);
+      font-weight: 800;
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .chip {
+      padding: 7px 11px;
+      border: 1px solid rgba(110, 168, 255, 0.25);
+      border-radius: 999px;
+      background: rgba(110, 168, 255, 0.1);
+      color: #d8e7ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .notes {
+      margin: 28px 0 0;
+      padding: 16px 18px;
+      border-left: 3px solid var(--warn);
+      border-radius: 12px;
+      background: rgba(255, 204, 102, 0.08);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .notes strong { color: var(--text); }
+
+    .notice {
+      margin: 0 0 22px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .notice a, .footer a { color: var(--accent); text-decoration: none; }
+    .notice a:hover, .footer a:hover { text-decoration: underline; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      position: relative;
+      overflow: hidden;
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: linear-gradient(180deg, var(--panel-2), var(--panel));
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+      transition: transform 160ms ease, border-color 160ms ease;
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(110, 168, 255, 0.45);
+    }
+
+    .os { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+
+    .icon {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      background: rgba(110, 168, 255, 0.13);
+      border: 1px solid rgba(110, 168, 255, 0.25);
+      font-size: 22px;
+    }
+
+    .os h3 { margin: 0; font-size: 19px; }
+    .arch { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+
+    .file {
+      margin: 0 0 18px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.22);
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+
+    .button {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 11px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      color: #071022;
+      font-weight: 700;
+      text-decoration: none;
+      transition: filter 160ms ease, transform 160ms ease;
+    }
+
+    .button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .button:active { transform: translateY(0); }
+
+    .footer {
+      margin-top: 34px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    @media (max-width: 560px) {
+      .wrap { padding-top: 24px; }
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .section-head { align-items: flex-start; flex-direction: column; }
+      .panel, .card { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">◫</span> InRar</div>
+      <nav class="nav" aria-label="Page navigation">
+        <a href="#information">Information</a>
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/webdevfreelance11-u/Inrar#readme">README</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <span class="badge"><span class="dot"></span> Version 0.1.0</span>
+      <h1>Download <span class="gradient">InRar</span></h1>
+      <p class="subtitle">
+        A free and open-source archive manager with a WinRAR-style interface, built for Windows, Linux and macOS.
+      </p>
+    </section>
+
+    <section id="information">
+      <div class="section-head">
+        <div>
+          <h2>Information</h2>
+          <p>What the app does, what each installer contains, and what to expect after installing.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <p class="intro">
+          InRar is built with Tauri 2, Rust and React/TypeScript. Heavy archive work runs on background threads and streams file data,
+          so large archives do not freeze the window.
+        </p>
+
+        <div class="info-grid">
+          <div class="info-item">
+            <strong>Version</strong>
+            <span>0.1.0 · tagged release v0.1.0</span>
+          </div>
+          <div class="info-item">
+            <strong>Platforms</strong>
+            <span>Windows x64, Linux x64, macOS Apple Silicon and Intel</span>
+          </div>
+          <div class="info-item">
+            <strong>Package types</strong>
+            <span>NSIS, AppImage, DEB and DMG</span>
+          </div>
+          <div class="info-item">
+            <strong>License</strong>
+            <span>MIT · free and open source</span>
+          </div>
+          <div class="info-item">
+            <strong>Windows runtime</strong>
+            <span>WebView2 is installed by the NSIS installer when allowed</span>
+          </div>
+          <div class="info-item">
+            <strong>Single instance</strong>
+            <span>Opening an archive from Explorer or the shell loads it in the running window</span>
+          </div>
+        </div>
+
+        <h3 class="subhead">Features</h3>
+        <ul class="features">
+          <li>Open, browse, test and extract ZIP/JAR, including AES-encrypted ZIP entries</li>
+          <li>Open and extract RAR archives, including password-protected archives</li>
+          <li>Open 7z archives, including AES-256 and encrypted headers</li>
+          <li>Handle TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ and TAR.ZST/TZST</li>
+          <li>Read single-file GZIP, BZIP2, XZ and Zstandard streams</li>
+          <li>Create ZIP, 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and TAR.ZST archives</li>
+          <li>Password prompt with automatic retry when the backend reports a password requirement</li>
+          <li>WinRAR-style toolbar: Add, Extract To, Test, View, Delete, Find, Wizard, Info, VirusScan, Comment and SFX</li>
+          <li>File, Commands, Tools, Favorites, Options and Help menus</li>
+          <li>Address bar, sortable and resizable file table, alternating rows and native Windows styling</li>
+          <li>Light and dark themes</li>
+          <li>Ctrl/Shift multi-selection, context menu, drag and drop, folder navigation</li>
+          <li>Recent files and Favorites</li>
+          <li>Extract dialog with destination, overwrite mode, selected-only/all and archive-named-folder options</li>
+          <li>Create dialog with format, compression level, password, split volumes and append support</li>
+          <li>Test report, text/image viewer, find, archive info/properties, delete and rename for ZIP archives</li>
+          <li>Progress dialog with percent, speed, elapsed time, remaining time and Cancel</li>
+          <li>Safe extraction: absolute paths, drive prefixes, traversal, NUL bytes and alternate data streams are rejected</li>
+        </ul>
+
+        <h3 class="subhead">Supported archive formats</h3>
+        <div class="chips">
+          <span class="chip">ZIP</span><span class="chip">JAR</span><span class="chip">RAR</span><span class="chip">7Z</span>
+          <span class="chip">TAR</span><span class="chip">GZ</span><span class="chip">TGZ</span><span class="chip">BZ2</span>
+          <span class="chip">TBZ2</span><span class="chip">XZ</span><span class="chip">TXZ</span><span class="chip">ZST</span>
+          <span class="chip">TZST</span><span class="chip">ISO</span><span class="chip">CAB</span>
+        </div>
+
+        <h3 class="subhead">Installer notes</h3>
+        <div class="info-grid">
+          <div class="info-item">
+            <strong>Windows NSIS</strong>
+            <span>Installs the app and optionally associates supported archive types and Explorer right-click actions.</span>
+          </div>
+          <div class="info-item">
+            <strong>Linux AppImage</strong>
+            <span>Portable single-file build. Make it executable before running.</span>
+          </div>
+          <div class="info-item">
+            <strong>Linux DEB</strong>
+            <span>For Debian/Ubuntu-based distributions. Install with your package manager.</span>
+          </div>
+          <div class="info-item">
+            <strong>macOS DMG</strong>
+            <span>Apple Silicon and Intel builds are provided separately. Unsigned unless signing secrets are configured.</span>
+          </div>
+        </div>
+
+        <p class="notes">
+          <strong>Note:</strong> All installers are built automatically by GitHub Actions and published as permanent assets on the
+          <a href="https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.
+          Temporary Actions artifacts still expire after 30 days, but release assets do not.
+        </p>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="section-head">
+        <div>
+          <h2>Downloads</h2>
+          <p>Choose the installer for your operating system.</p>
+        </div>
+      </div>
+
+      <p class="notice">
+        Installers are hosted on the
+        <a href="https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.
+        If a direct download button does not start, open the release page and download the matching file there.
+      </p>
+
+      <div class="grid">
+        <article class="card">
+          <div class="os">
+            <div class="icon" aria-hidden="true">⊞</div>
+            <div>
+              <h3>Windows</h3>
+              <p class="arch">64-bit · NSIS installer</p>
+            </div>
+          </div>
+          <p class="file">InRar_0.1.0_x64-setup.exe</p>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_x64-setup.exe">Download .exe</a>
+        </article>
+
+        <article class="card">
+          <div class="os">
+            <div class="icon" aria-hidden="true">🐧</div>
+            <div>
+              <h3>Linux</h3>
+              <p class="arch">64-bit · portable AppImage</p>
+            </div>
+          </div>
+          <p class="file">InRar_0.1.0_amd64.AppImage</p>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_amd64.AppImage">Download .AppImage</a>
+        </article>
+
+        <article class="card">
+          <div class="os">
+            <div class="icon" aria-hidden="true">📦</div>
+            <div>
+              <h3>Linux</h3>
+              <p class="arch">64-bit · Debian package</p>
+            </div>
+          </div>
+          <p class="file">InRar_0.1.0_amd64.deb</p>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_amd64.deb">Download .deb</a>
+        </article>
+
+        <article class="card">
+          <div class="os">
+            <div class="icon" aria-hidden="true">🍎</div>
+            <div>
+              <h3>macOS</h3>
+              <p class="arch">Apple Silicon · DMG</p>
+            </div>
+          </div>
+          <p class="file">InRar_0.1.0_aarch64.dmg</p>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_aarch64.dmg">Download .dmg</a>
+        </article>
+
+        <article class="card">
+          <div class="os">
+            <div class="icon" aria-hidden="true">🍏</div>
+            <div>
+              <h3>macOS</h3>
+              <p class="arch">Intel · DMG</p>
+            </div>
+          </div>
+          <p class="file">InRar_0.1.0_x64.dmg</p>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_x64.dmg">Download .dmg</a>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>
+        InRar · MIT License · Built with Tauri 2, Rust and React/TypeScript.
+        <a href="https://github.com/webdevfreelance11-u/Inrar">View source on GitHub</a>.
+      </p>
+    </footer>
+  </main>
+</body>
+</html>
