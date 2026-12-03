@@ -120,10 +120,12 @@ export function FileTable({
   const contextItems: Array<{ label: string; action: RowAction; disabled: boolean }> = [
     { label: "Extract", action: "extract", disabled: context?.row.kind === "parent" },
     { label: "View", action: "view", disabled: context?.row.kind !== "file" },
+    { label: "Open with default app", action: "openExternal", disabled: context?.row.kind !== "file" },
+    { label: "Copy", action: "copy", disabled: context?.row.kind === "parent" },
     { label: "Delete", action: "delete", disabled: context?.row.kind === "parent" },
     { label: "Rename", action: "rename", disabled: context?.row.kind === "parent" },
     { label: "Properties", action: "properties", disabled: context?.row.kind === "parent" },
-    { label: "Open in Explorer", action: "open", disabled: context?.row.kind !== "file" },
+    { label: "Open Archive Folder", action: "open", disabled: !context?.row.entry },
   ];
 
   return (

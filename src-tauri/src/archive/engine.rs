@@ -669,13 +669,19 @@ fn encode_base64(bytes: &[u8]) -> String {
     out
 }
 
-pub fn open_entry(
+/// Extract one entry into a persistent temp folder and return the file path.
+///
+/// Both opening a file with the default app and opening a nested archive inside
+/// InRar use the same staging logic, so a nested `.zip`/`.7z`/`.rar` can be
+/// browsed in the current window instead of launching a second app window.
+fn extract_single_entry(
     archive_path: &str,
     entry_path: &str,
     password: &str,
     app: &AppHandle,
-) -> Result<String> {
-    let temp = unique_temp_dir("open")?;
+    label: &str,
+) -> Result<PathBuf> {
+    let temp = unique_temp_dir(label)?;
     let options = ExtractOptions {
         archive_path: archive_path.to_string(),
         output_dir: temp.to_string_lossy().to_string(),
@@ -683,7 +689,7 @@ pub fn open_entry(
         entries: vec![entry_path.to_string()],
         overwrite: "overwrite".to_string(),
         create_archive_folder: false,
-        job_id: format!("open-{}", std::process::id()),
+        job_id: format!("{}-{}", label, std::process::id()),
     };
     extract(options, app)?;
 
@@ -691,13 +697,183 @@ pub fn open_entry(
     let candidate = temp.join(&relative);
     let mut candidates = vec![candidate];
     candidates.push(temp.join(relative.file_name().unwrap_or_default()));
-    let file_path = candidates
+    candidates
         .into_iter()
         .find(|p| p.is_file())
-        .ok_or_else(|| anyhow!("Could not find the requested file after extraction"))?;
+        .ok_or_else(|| anyhow!("Could not find the requested file after extraction"))
+}
 
+pub fn extract_entry(
+    archive_path: &str,
+    entry_path: &str,
+    password: &str,
+    app: &AppHandle,
+) -> Result<String> {
+    let file_path = extract_single_entry(archive_path, entry_path, password, app, "nested")?;
+    Ok(file_path.to_string_lossy().to_string())
+}
+
+pub fn open_entry(
+    archive_path: &str,
+    entry_path: &str,
+    password: &str,
+    app: &AppHandle,
+) -> Result<String> {
+    let file_path = extract_single_entry(archive_path, entry_path, password, app, "open")?;
     open_path(&file_path.to_string_lossy())?;
     Ok(file_path.to_string_lossy().to_string())
+}
+
+/// Extract the selected entries to a stable staging folder and put those files
+/// on the OS clipboard as a file list. The user can then paste them into any
+/// folder in Explorer/Finder without going through the Extract dialog.
+pub fn copy_to_clipboard(
+    archive_path: &str,
+    entries: Vec<String>,
+    password: &str,
+    job_id: &str,
+    app: &AppHandle,
+) -> Result<String> {
+    let temp = unique_temp_dir("clipboard")?;
+    let options = ExtractOptions {
+        archive_path: archive_path.to_string(),
+        output_dir: temp.to_string_lossy().to_string(),
+        password: password.to_string(),
+        entries: entries.clone(),
+        overwrite: "overwrite".to_string(),
+        create_archive_folder: false,
+        job_id: job_id.to_string(),
+    };
+    extract(options, app)?;
+
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for entry in &entries {
+        let Ok(relative) = crate::archive::safe::clean_relative(entry) else {
+            continue;
+        };
+        let candidate = temp.join(&relative);
+        let fallback = temp.join(relative.file_name().unwrap_or_default());
+        if candidate.exists() {
+            paths.push(candidate);
+        } else if fallback.exists() {
+            paths.push(fallback);
+        }
+    }
+    if paths.is_empty() {
+        for item in fs::read_dir(&temp)? {
+            paths.push(item?.path());
+        }
+    }
+
+    paths.sort();
+    paths.dedup();
+    // If both a folder and a file inside it were selected, keep only the folder.
+    let mut filtered: Vec<PathBuf> = Vec::new();
+    for path in paths {
+        if !filtered.iter().any(|parent| path.starts_with(parent)) {
+            filtered.push(path);
+        }
+    }
+    if filtered.is_empty() {
+        bail!("Nothing was extracted to copy.");
+    }
+
+    set_clipboard_files(&filtered)?;
+    Ok(format!(
+        "Copied {} item(s) — paste them into any folder.",
+        filtered.len()
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn set_clipboard_files(paths: &[PathBuf]) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let script_dir = unique_temp_dir("clipboard-script")?;
+    let script = script_dir.join("set-clipboard.ps1");
+    let mut text = String::from("$files = @(\r\n");
+    for path in paths {
+        let escaped = path.to_string_lossy().replace('\'', "''");
+        text.push_str(&format!("  '{}'\r\n", escaped));
+    }
+    text.push_str(")\r\nSet-Clipboard -Path $files\r\n");
+
+    // PowerShell 5.1 reads UTF-8 files without a BOM as ANSI, which breaks
+    // non-ASCII paths, so write the script with a BOM.
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(text.as_bytes());
+    fs::write(&script, bytes)?;
+
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .context("Could not start PowerShell to update the clipboard")?;
+    if !status.success() {
+        bail!("PowerShell could not set the clipboard file list");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn set_clipboard_files(paths: &[PathBuf]) -> Result<()> {
+    let mut items = Vec::new();
+    for path in paths {
+        let escaped = path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+        items.push(format!("\"{}\" as POSIX file as alias", escaped));
+    }
+    let script = format!("set the clipboard to {{{}}}", items.join(", "));
+    let status = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .status()
+        .context("Could not start osascript to update the clipboard")?;
+    if !status.success() {
+        bail!("osascript could not set the clipboard file list");
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn set_clipboard_files(paths: &[PathBuf]) -> Result<()> {
+    let mut text = String::new();
+    for path in paths {
+        let uri = path
+            .to_string_lossy()
+            .replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('?', "%3F");
+        text.push_str("file://");
+        text.push_str(&uri);
+        text.push_str("\r\n");
+    }
+
+    let mut child = std::process::Command::new("xclip")
+        .args(["-selection", "clipboard", "-t", "text/uri-list"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .or_else(|_| {
+            std::process::Command::new("wl-copy")
+                .args(["--type", "text/uri-list"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+        })
+        .context("Install xclip or wl-clipboard to copy files from an archive")?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes())?;
+    }
+    let status = child.wait()?;
+    if !status.success() {
+        bail!("The clipboard helper could not set the file list");
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+fn set_clipboard_files(_paths: &[PathBuf]) -> Result<()> {
+    bail!("Copying files to the clipboard is not supported on this platform")
 }
 
 pub fn open_path(path: &str) -> Result<String> {

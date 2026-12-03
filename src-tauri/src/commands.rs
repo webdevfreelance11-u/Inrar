@@ -136,6 +136,37 @@ pub async fn cancel_job(job_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn extract_entry(
+    app: tauri::AppHandle,
+    archive_path: String,
+    entry_path: String,
+    password: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::extract_entry(&archive_path, &entry_path, &password, &app)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(error_text)
+}
+
+#[tauri::command]
+pub async fn copy_entries_to_clipboard(
+    app: tauri::AppHandle,
+    archive_path: String,
+    entries: Vec<String>,
+    password: String,
+    job_id: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::copy_to_clipboard(&archive_path, entries, &password, &job_id, &app)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(error_text)
+}
+
+#[tauri::command]
 pub async fn open_entry(
     app: tauri::AppHandle,
     archive_path: String,
