@@ -96,6 +96,8 @@ export type AppAction =
   | "archivePassword"
   | "exit"
   | "view"
+  | "openExternal"
+  | "copy"
   | "delete"
   | "rename"
   | "find"
@@ -118,7 +120,15 @@ export type AppAction =
   | "about"
   | "refresh";
 
-export type RowAction = "extract" | "view" | "delete" | "rename" | "properties" | "open";
+export type RowAction =
+  | "extract"
+  | "view"
+  | "openExternal"
+  | "copy"
+  | "delete"
+  | "rename"
+  | "properties"
+  | "open";
 
 export interface Row {
   key: string;
@@ -161,7 +171,7 @@ export type ModalState =
   | { kind: "archivePassword"; encrypted: boolean }
   | { kind: "progress" }
   | { kind: "test"; report: TestReport }
-  | { kind: "view"; preview: FilePreview; name: string }
+  | { kind: "view"; preview: FilePreview; name: string; entry: FileEntry }
   | { kind: "info"; info: ArchiveInfo; mode: "info" | "properties" }
   | { kind: "rename"; from: string }
   | { kind: "comment"; comment: string; path: string }

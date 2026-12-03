@@ -39,6 +39,7 @@ interface ModalsProps {
   onPasswordCancel: () => void;
   onPasswordClear: () => void;
   onArchivePasswordConfirm: (password: string) => void;
+  onOpenExternal: () => void;
   onProgressCancel: () => void;
   onFindResultOpen: (entry: FileEntry) => void;
   onRenameConfirm: (name: string) => void;
@@ -615,11 +616,13 @@ function ViewDialog({
   preview,
   name,
   onClose,
+  onOpenExternal,
   onError,
 }: {
   preview: FilePreview;
   name: string;
   onClose: () => void;
+  onOpenExternal: () => void;
   onError: (message: string) => void;
 }): JSX.Element {
   const isImage = preview.mime.toLowerCase().startsWith("image/") && preview.base64.length > 0;
@@ -653,6 +656,9 @@ function ViewDialog({
           }}
         >
           Copy text
+        </button>
+        <button type="button" onClick={onOpenExternal}>
+          Open with default app
         </button>
         <button type="button" className="primary" onClick={onClose}>
           Close
@@ -874,6 +880,7 @@ export function Modals({
   onPasswordCancel,
   onPasswordClear,
   onArchivePasswordConfirm,
+  onOpenExternal,
   onProgressCancel,
   onFindResultOpen,
   onRenameConfirm,
@@ -939,7 +946,15 @@ export function Modals({
       content = <TestDialog report={modal.report} onClose={onClose} />;
       break;
     case "view":
-      content = <ViewDialog preview={modal.preview} name={modal.name} onClose={onClose} onError={onError} />;
+      content = (
+        <ViewDialog
+          preview={modal.preview}
+          name={modal.name}
+          onClose={onClose}
+          onOpenExternal={onOpenExternal}
+          onError={onError}
+        />
+      );
       break;
     case "info":
       content = <InfoDialog info={modal.info} mode={modal.mode} onClose={onClose} />;

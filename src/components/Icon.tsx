@@ -10,6 +10,7 @@ export type IconName =
   | "virus"
   | "comment"
   | "sfx"
+  | "back"
   | "up"
   | "folder"
   | "file"
