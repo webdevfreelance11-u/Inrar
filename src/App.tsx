@@ -5,10 +5,12 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   archiveInfo,
   cancelJob,
+  copyEntriesToClipboard,
   createArchive,
   deleteEntries,
   describeError,
   extractArchive,
+  extractEntry,
   findEntries,
   isPasswordError,
   listenContextCommand,
@@ -22,6 +24,7 @@ import {
   setArchivePassword,
   takeStartupActions,
   testArchive,
+  viewFile,
 } from "./api";
 import { FileTable } from "./components/FileTable";
 import { Icon } from "./components/Icon";
@@ -51,6 +54,7 @@ import {
   buildRows,
   entryName,
   formatBytes,
+  iconForName,
   joinPath,
   parentDirectory,
   pathParts,
@@ -79,6 +83,8 @@ export function App(): JSX.Element {
   );
 
   const [archivePath, setArchivePath] = useState<string | null>(null);
+  /** Parent archives opened from inside the current archive (for Back navigation). */
+  const [archiveStack, setArchiveStack] = useState<string[]>([]);
   const [info, setInfo] = useState<ArchiveInfo | null>(null);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [currentPath, setCurrentPath] = useState<string[]>([]);
@@ -93,6 +99,7 @@ export function App(): JSX.Element {
   const [dragActive, setDragActive] = useState(false);
 
   const archivePathRef = useRef<string | null>(null);
+  const archiveStackRef = useRef<string[]>([]);
   const passwordRef = useRef("");
   const passwordResolverRef = useRef<((value: string | null) => void) | null>(null);
   const modalRef = useRef<ModalState | null>(null);
@@ -113,6 +120,11 @@ export function App(): JSX.Element {
   const applyPassword = useCallback((value: string): void => {
     passwordRef.current = value;
     setPasswordValue(value);
+  }, []);
+
+  const replaceArchiveStack = useCallback((next: string[]): void => {
+    archiveStackRef.current = next;
+    setArchiveStack(next);
   }, []);
 
   useEffect(() => {
@@ -193,7 +205,7 @@ export function App(): JSX.Element {
   );
 
   const loadEntries = useCallback(
-    async (target?: string): Promise<void> => {
+    async (target?: string, remember = true): Promise<void> => {
       const path = target ?? archivePathRef.current;
       if (!path) {
         archivePathRef.current = null;
@@ -224,18 +236,47 @@ export function App(): JSX.Element {
         // Metadata is optional; the listing is enough to browse the archive.
       }
       setInfo(details);
-      setRecent((current) => [path, ...current.filter((item) => item !== path)].slice(0, 10));
+      if (remember) {
+        setRecent((current) => [path, ...current.filter((item) => item !== path)].slice(0, 10));
+      }
       setStatus(`Opened ${archiveName(path)} — ${list.length} entry(ies)`);
     },
     [setStatus, withPasswordRetry],
   );
 
   const openArchive = useCallback(
-    (path: string): Promise<void> =>
-      loadEntries(path).catch((error: unknown) => reportError("Could not open archive", error)),
-    [loadEntries, reportError],
+    (path: string): Promise<void> => {
+      replaceArchiveStack([]);
+      return loadEntries(path).catch((error: unknown) => reportError("Could not open archive", error));
+    },
+    [loadEntries, replaceArchiveStack, reportError],
   );
   openArchiveRef.current = openArchive;
+
+  /** Browse a nested archive in this window instead of launching another app. */
+  const openNestedArchive = useCallback(
+    async (path: string): Promise<void> => {
+      const current = archivePathRef.current;
+      if (current && current !== path) {
+        replaceArchiveStack([...archiveStackRef.current, current]);
+      }
+      await loadEntries(path, false);
+    },
+    [loadEntries, replaceArchiveStack],
+  );
+
+  const navigateBack = useCallback((): void => {
+    const stack = archiveStackRef.current;
+    if (stack.length === 0) {
+      setStatus("Already at the top-level archive.");
+      return;
+    }
+    const previous = stack[stack.length - 1];
+    replaceArchiveStack(stack.slice(0, -1));
+    void loadEntries(previous, false).catch((error: unknown) =>
+      reportError("Could not reopen the parent archive", error),
+    );
+  }, [loadEntries, replaceArchiveStack, reportError, setStatus]);
 
   const openArchiveDialog = useCallback((): void => {
     void openDialog({ multiple: false, filters: ARCHIVE_FILTERS })
@@ -550,11 +591,26 @@ export function App(): JSX.Element {
     [applyPassword, beginJob, finishJob, loadEntries, reportError, setStatus, withPasswordRetry],
   );
 
-  const runOpenEntry = useCallback(
+  const runViewEntry = useCallback(
     async (entry: FileEntry): Promise<void> => {
       const archive = archivePathRef.current;
       if (!archive) return;
       setStatus(`Opening ${entryName(entry)}…`);
+      try {
+        const preview = await withPasswordRetry((value) => viewFile(archive, entry.path, value));
+        if (preview) setModal({ kind: "view", preview, name: entryName(entry), entry });
+      } catch (error) {
+        reportError("Could not view file", error);
+      }
+    },
+    [reportError, setStatus, withPasswordRetry],
+  );
+
+  const runOpenExternal = useCallback(
+    async (entry: FileEntry): Promise<void> => {
+      const archive = archivePathRef.current;
+      if (!archive) return;
+      setStatus(`Opening ${entryName(entry)} with the default app…`);
       try {
         const opened = await withPasswordRetry((value) => openEntry(archive, entry.path, value));
         if (opened) setStatus(`Opened ${entryName(entry)} with default app.`);
@@ -564,6 +620,55 @@ export function App(): JSX.Element {
     },
     [reportError, setStatus, withPasswordRetry],
   );
+
+  const runOpenEntry = useCallback(
+    async (entry: FileEntry): Promise<void> => {
+      const archive = archivePathRef.current;
+      if (!archive) return;
+
+      // Nested archives stay inside InRar instead of launching another window.
+      if (iconForName(entryName(entry)) === "archive") {
+        setStatus(`Opening ${entryName(entry)} inside InRar…`);
+        try {
+          const extracted = await withPasswordRetry((value) =>
+            extractEntry(archive, entry.path, value),
+          );
+          if (!extracted) return;
+          await openNestedArchive(extracted);
+          setStatus(`Opened nested archive ${entryName(entry)}.`);
+        } catch (error) {
+          reportError("Could not open nested archive", error);
+        }
+        return;
+      }
+
+      // Text and images use the built-in viewer; everything else keeps the
+      // normal default-app behaviour instead of spawning a new InRar window.
+      await runViewEntry(entry);
+    },
+    [openNestedArchive, reportError, runViewEntry, setStatus, withPasswordRetry],
+  );
+
+  const runCopy = useCallback(async (): Promise<void> => {
+    const archive = archivePathRef.current;
+    if (!archive) return;
+    if (selectedEntries.length === 0) {
+      setStatus("Select entries to copy.");
+      return;
+    }
+    const paths = selectedEntries.map((entry) => entry.path);
+    const jobId = beginJob("Preparing files to copy…");
+    try {
+      const message = await withPasswordRetry((value) =>
+        copyEntriesToClipboard(archive, paths, value, jobId),
+      );
+      finishJob(message || `Copied ${paths.length} entry(ies) to the clipboard.`);
+    } catch (error) {
+      currentJobIdRef.current = null;
+      setModal(null);
+      reportError("Copy failed", error);
+    }
+  }, [beginJob, finishJob, reportError, selectedEntries, setStatus, withPasswordRetry]);
 
 
   const runDelete = useCallback(async (): Promise<void> => {
@@ -647,6 +752,10 @@ export function App(): JSX.Element {
   const handleOpenRow = useCallback(
     (row: Row): void => {
       if (row.kind === "parent") {
+        if (currentPath.length === 0) {
+          navigateBack();
+          return;
+        }
         setCurrentPath((current) => current.slice(0, -1));
         setSelectedKeys(new Set());
         setFindQuery("");
@@ -660,7 +769,7 @@ export function App(): JSX.Element {
         void runOpenEntry(row.entry);
       }
     },
-    [currentPath, runOpenEntry, setStatus],
+    [currentPath, navigateBack, runOpenEntry, setStatus],
   );
 
   const handleContextAction = useCallback(
@@ -672,7 +781,16 @@ export function App(): JSX.Element {
           setModal({ kind: "extract" });
           break;
         case "view":
-          if (row.entry) void runOpenEntry(row.entry);
+          if (row.entry) {
+            if (iconForName(entryName(row.entry)) === "archive") void runOpenEntry(row.entry);
+            else void runViewEntry(row.entry);
+          }
+          break;
+        case "openExternal":
+          if (row.entry) void runOpenExternal(row.entry);
+          break;
+        case "copy":
+          void runCopy();
           break;
         case "delete":
           void runDelete();
@@ -697,7 +815,7 @@ export function App(): JSX.Element {
         }
       }
     },
-    [reportError, runDelete, runOpenEntry, selectedKeys, showInfo],
+    [reportError, runCopy, runDelete, runOpenEntry, runOpenExternal, runViewEntry, selectedKeys, showInfo],
   );
 
   const handleAction = useCallback(
@@ -766,7 +884,17 @@ export function App(): JSX.Element {
           windowAction("close");
           break;
         case "view":
-          if (selectedRows.length === 1 && selectedRows[0].entry) void runOpenEntry(selectedRows[0].entry);
+          if (selectedRows.length === 1 && selectedRows[0].entry) {
+            const entry = selectedRows[0].entry;
+            if (iconForName(entryName(entry)) === "archive") void runOpenEntry(entry);
+            else void runViewEntry(entry);
+          }
+          break;
+        case "openExternal":
+          if (selectedRows.length === 1 && selectedRows[0].entry) void runOpenExternal(selectedRows[0].entry);
+          break;
+        case "copy":
+          void runCopy();
           break;
         case "delete":
           void runDelete();
@@ -863,7 +991,7 @@ export function App(): JSX.Element {
             kind: "notice",
             title: "InRar Help",
             message:
-              "Open an archive with Ctrl+O or drag it onto the window. Double-click folders to browse them and files to view them. Use Ctrl+E to extract, F5 to refresh and Delete to remove selected entries.",
+              "Open an archive with Ctrl+O or drag it onto the window. Double-click folders to browse them, nested archives to open them inside InRar, and files to view them. Use Ctrl+C to copy selected files so you can paste them into any folder, Ctrl+E to extract, F5 to refresh and Delete to remove selected entries.",
           });
           break;
         case "about":
@@ -882,11 +1010,14 @@ export function App(): JSX.Element {
       openArchive,
       openArchiveDialog,
       reportError,
+      runCopy,
       runDelete,
       runExtract,
       runFindAll,
-      runTest,
       runOpenEntry,
+      runOpenExternal,
+      runTest,
+      runViewEntry,
       selectedEntries,
       selectedRows,
       setStatus,
@@ -929,6 +1060,9 @@ export function App(): JSX.Element {
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         focusFind();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+        event.preventDefault();
+        if (selectedEntries.length > 0) void runCopy();
       } else if (event.key === "Delete" && selectedEntries.length > 0) {
         event.preventDefault();
         void runDelete();
@@ -945,6 +1079,7 @@ export function App(): JSX.Element {
     loadEntries,
     openArchiveDialog,
     reportError,
+    runCopy,
     runDelete,
     selectedEntries.length,
   ]);
@@ -1032,9 +1167,19 @@ export function App(): JSX.Element {
         <button
           className="up-btn"
           type="button"
+          title="Back to parent archive"
+          aria-label="Back to parent archive"
+          disabled={archiveStack.length === 0}
+          onClick={navigateBack}
+        >
+          <Icon name="back" className="up-icon" />
+        </button>
+        <button
+          className="up-btn"
+          type="button"
           title="Up one level"
           aria-label="Up one level"
-          disabled={currentPath.length === 0}
+          disabled={currentPath.length === 0 && archiveStack.length === 0}
           onClick={() => handleOpenRow({ key: "parent", kind: "parent", name: "..", path: ".." })}
         >
           <Icon name="up" className="up-icon" />
@@ -1106,6 +1251,11 @@ export function App(): JSX.Element {
         onPasswordCancel={handlePasswordCancel}
         onPasswordClear={handlePasswordClear}
         onArchivePasswordConfirm={(value) => void runArchivePassword(value)}
+        onOpenExternal={() => {
+          const current = modalRef.current;
+          setModal(null);
+          if (current?.kind === "view") void runOpenExternal(current.entry);
+        }}
         onProgressCancel={handleProgressCancel}
         onFindResultOpen={(entry) => {
           setModal(null);

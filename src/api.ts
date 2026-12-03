@@ -115,6 +115,34 @@ export function openEntry(
   });
 }
 
+/** Extract one entry to a temp folder without opening it in an external app. */
+export function extractEntry(
+  archivePath: string,
+  entryPath: string,
+  password: string,
+): Promise<string> {
+  return invoke<string>("extract_entry", {
+    archivePath,
+    entryPath,
+    password,
+  });
+}
+
+/** Stage the selected entries and put them on the OS clipboard as files. */
+export function copyEntriesToClipboard(
+  archivePath: string,
+  entries: string[],
+  password: string,
+  jobId: string,
+): Promise<string> {
+  return invoke<string>("copy_entries_to_clipboard", {
+    archivePath,
+    entries,
+    password,
+    jobId,
+  });
+}
+
 export function openPath(path: string): Promise<string> {
   return invoke<string>("open_path", { path });
 }

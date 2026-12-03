@@ -121,6 +121,8 @@ pub fn run() {
             commands::set_archive_password,
             commands::test_archive,
             commands::view_file,
+            commands::extract_entry,
+            commands::copy_entries_to_clipboard,
             commands::open_entry,
             commands::delete_entries,
             commands::rename_entry,

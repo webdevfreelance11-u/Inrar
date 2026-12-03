@@ -92,6 +92,8 @@ export function MenuBar({
     ],
     Commands: [
       item("View", "view", { disabled: !hasSingleFile }),
+      item("Open with Default App", "openExternal", { disabled: !hasSingleFile }),
+      item("Copy", "copy", { shortcut: "Ctrl+C", disabled: !hasSelection }),
       item("View As…", "view", { disabled: !hasSingleFile }),
       separator,
       item("Delete", "delete", { shortcut: "Del", disabled: !hasSelection }),
