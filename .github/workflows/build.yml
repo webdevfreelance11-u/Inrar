@@ -1,4 +1,4 @@
-name: Build installers
+﻿name: Build installers
 
 on:
   workflow_dispatch:
@@ -23,18 +23,14 @@ on:
       - "docs/**"
       - "README.md"
 
-# A newer push makes an older run obsolete. Cancelling it frees the runner
-# immediately instead of letting two builds compete for the same cache.
 concurrency:
   group: installers-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  # Job-level `if` is evaluated before the matrix is applied, so the platform
-  # selection has to happen in a separate job that emits a dynamic matrix.
   prepare:
     name: Select build platforms
     runs-on: ubuntu-latest
@@ -49,10 +45,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           PLATFORM: ${{ inputs.platform }}
         run: |
-          WIN='{"name":"Windows NSIS (x64)","group":"windows","artifact":"InRar-Windows-x64","os":"windows-latest","paths":"src-tauri/target/release/bundle/nsis/*.exe"}'
-          LIN='{"name":"Linux AppImage + DEB (x64)","group":"linux","artifact":"InRar-Linux-x64","os":"ubuntu-22.04","paths":"src-tauri/target/release/bundle/appimage/*.AppImage\nsrc-tauri/target/release/bundle/deb/*.deb"}'
-          ARM='{"name":"macOS DMG (Apple Silicon)","group":"macos","artifact":"InRar-macOS-arm64","os":"macos-15","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
-          INTEL='{"name":"macOS DMG (Intel)","group":"macos","artifact":"InRar-macOS-x64","os":"macos-15-intel","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
+          WIN='{"name":"Windows NSIS (x64)","group":"windows","artifact":"windows-setup","os":"windows-latest","paths":"src-tauri/target/release/bundle/nsis/*.exe"}'
+          LIN='{"name":"Linux AppImage + DEB (x64)","group":"linux","artifact":"linux-setup","os":"ubuntu-22.04","paths":"src-tauri/target/release/bundle/appimage/*.AppImage\nsrc-tauri/target/release/bundle/deb/*.deb"}'
+          ARM='{"name":"macOS DMG (Apple Silicon)","group":"macos","artifact":"macos-arm64-dmg","os":"macos-15","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
+          INTEL='{"name":"macOS DMG (Intel)","group":"macos","artifact":"macos-x64-dmg","os":"macos-15-intel","paths":"src-tauri/target/release/bundle/dmg/*.dmg"}'
 
           if [[ "$REF" == refs/tags/v* || "$PLATFORM" == "all" ]]; then
             MATRIX="[$WIN,$LIN,$ARM,$INTEL]"
@@ -64,9 +60,7 @@ jobs:
               *)          MATRIX="[$WIN]" ;;
             esac
           else
-            # Normal push: only the Windows installer, ready in ~4 minutes
-            # instead of waiting ~10 minutes for every macOS runner.
-            MATRIX="[$WIN]"
+            MATRIX="[$WIN,$LIN,$ARM,$INTEL]"
           fi
 
           printf 'matrix=%s\n' "$MATRIX" >> "$GITHUB_OUTPUT"
@@ -75,7 +69,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: prepare
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +77,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -105,16 +99,16 @@ jobs:
             xdg-utils
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust artifacts
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@v2.9.3
         with:
           workspaces: './src-tauri -> target'
 
@@ -135,34 +129,61 @@ jobs:
         if: runner.os == 'macOS'
         run: npm run build:setup:dmg
 
-      - name: Upload ${{ matrix.name }} artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.paths }}
           if-no-files-found: error
           retention-days: 30
 
+  collect-setups:
+    name: Collect all setups in one folder
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Assemble setups folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p setups
+          shopt -s globstar nullglob
+          for f in artifacts/**/*; do
+            [ -f "$f" ] || continue
+            cp "$f" "setups/$(basename "$f")"
+          done
+          ls -la setups
+
+      - name: Upload all setups folder
+        uses: actions/upload-artifact@v7
+        with:
+          name: setups-all-platforms
+          path: setups/*
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Publish permanent GitHub Release
-    needs: build
+    needs: collect-setups
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+      - name: Download all setups
+        uses: actions/download-artifact@v8
         with:
-          path: artifacts
+          name: setups-all-platforms
+          path: setups
 
       - name: Publish installers to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          files: |
-            artifacts/**/*.exe
-            artifacts/**/*.AppImage
-            artifacts/**/*.deb
-            artifacts/**/*.dmg
+          files: setups/*
           generate_release_notes: true
           fail_on_unmatched_files: true

@@ -73,8 +73,10 @@ ${StrLoc}
 !define STARTMENUFOLDER "{{start_menu_folder}}"
 
 ; Tauri 2's fileAssociations config has no per-association `icon` field, so each
-; registered type uses the app icon embedded in the main executable.
+; registered type uses the app icon embedded in the main executable. ISO images
+; get a dedicated icon that is installed next to the app (bundle resource).
 !define INRAR_FILE_ICON "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+!define INRAR_ISO_ICON "$\"$INSTDIR\iso.ico$\",0"
 
 Var PassiveMode
 Var UpdateMode
@@ -796,6 +798,9 @@ Section Install
         !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "${INRAR_FILE_ICON}" "Open with ${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
       {{/each}}
     {{/each}}
+
+    ; Give ISO images the dedicated icon installed as $INSTDIR\iso.ico.
+    WriteRegStr SHCTX "Software\Classes\InRar.iso\DefaultIcon" "" "${INRAR_ISO_ICON}"
   ${Else}
     {{#each file_associations as |association| ~}}
       {{#each association.ext as |ext| ~}}

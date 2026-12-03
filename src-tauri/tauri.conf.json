@@ -40,6 +40,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "icons/iso.ico": "iso.ico"
+    },
     "fileAssociations": [
       {
         "ext": ["zip"],

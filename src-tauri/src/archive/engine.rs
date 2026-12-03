@@ -500,7 +500,8 @@ pub fn set_password(
     }
 }
 
-pub fn delete(path: &str, entries: Vec<String>, password: &str, app: &AppHandle) -> Result<String> {    let mut progress = Progress::new(app, "delete", "delete");
+pub fn delete(path: &str, entries: Vec<String>, password: &str, app: &AppHandle) -> Result<String> {
+    let mut progress = Progress::new(app, "delete", "delete");
     progress.set_total(entries.len() as u64);
     let format = detect_format(path)?;
     let result = match format {

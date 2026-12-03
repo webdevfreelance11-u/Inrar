@@ -88,6 +88,22 @@
 
     .hero { text-align: center; margin-bottom: 54px; }
 
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      margin-top: 24px;
+    }
+
+    .hero-actions .button { width: auto; min-width: 220px; }
+
+    .button.secondary {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
     .badge {
       display: inline-flex;
       align-items: center;
@@ -352,6 +368,12 @@
       <p class="subtitle">
         A free and open-source archive manager with a WinRAR-style interface, built for Windows, Linux and macOS.
       </p>
+      <div class="hero-actions">
+        <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_x64-setup.exe">
+          Download Windows setup (.exe)
+        </a>
+        <a class="button secondary" href="#downloads">All downloads</a>
+      </div>
     </section>
 
     <section id="information">
@@ -446,9 +468,10 @@
         </div>
 
         <p class="notes">
-          <strong>Note:</strong> All installers are built automatically by GitHub Actions and published as permanent assets on the
+          <strong>Note:</strong> All installers are built automatically by GitHub Actions and copied into the
+          <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a>.
+          Tagged builds are also published as permanent assets on the
           <a href="https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.
-          Temporary Actions artifacts still expire after 30 days, but release assets do not.
         </p>
       </div>
     </section>
@@ -462,9 +485,11 @@
       </div>
 
       <p class="notice">
-        Installers are hosted on the
-        <a href="https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.
-        If a direct download button does not start, open the release page and download the matching file there.
+        Installers are stored in the repository's
+        <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a>
+        and refreshed automatically by GitHub Actions. If a direct download button does not start, open the
+        <a href="https://github.com/webdevfreelance11-u/Inrar/tree/main/setups">setups folder</a>
+        and download the matching file there.
       </p>
 
       <div class="grid">
@@ -477,7 +502,7 @@
             </div>
           </div>
           <p class="file">InRar_0.1.0_x64-setup.exe</p>
-          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_x64-setup.exe">Download .exe</a>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_x64-setup.exe">Download .exe</a>
         </article>
 
         <article class="card">
@@ -489,7 +514,7 @@
             </div>
           </div>
           <p class="file">InRar_0.1.0_amd64.AppImage</p>
-          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_amd64.AppImage">Download .AppImage</a>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_amd64.AppImage">Download .AppImage</a>
         </article>
 
         <article class="card">
@@ -501,7 +526,7 @@
             </div>
           </div>
           <p class="file">InRar_0.1.0_amd64.deb</p>
-          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_amd64.deb">Download .deb</a>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_amd64.deb">Download .deb</a>
         </article>
 
         <article class="card">
@@ -513,7 +538,7 @@
             </div>
           </div>
           <p class="file">InRar_0.1.0_aarch64.dmg</p>
-          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_aarch64.dmg">Download .dmg</a>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_aarch64.dmg">Download .dmg</a>
         </article>
 
         <article class="card">
@@ -525,7 +550,7 @@
             </div>
           </div>
           <p class="file">InRar_0.1.0_x64.dmg</p>
-          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/releases/download/v0.1.0/InRar_0.1.0_x64.dmg">Download .dmg</a>
+          <a class="button" href="https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_x64.dmg">Download .dmg</a>
         </article>
       </div>
     </section>

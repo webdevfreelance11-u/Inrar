@@ -31,13 +31,19 @@ A one-page download portal is available at [`docs/index.html`](docs/index.html).
 https://webdevfreelance11-u.github.io/Inrar/
 ```
 
-Permanent installers for Windows, Linux and macOS are also attached to the [v0.1.0 GitHub Release](https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0).
+The Windows setup can be downloaded directly:
+
+```text
+https://github.com/webdevfreelance11-u/Inrar/raw/main/setups/InRar_0.1.0_x64-setup.exe
+```
+
+Installers for Windows, Linux and macOS are stored in the [`setups`](setups) folder and refreshed automatically by GitHub Actions. Tagged builds are also attached to the [v0.1.0 GitHub Release](https://github.com/webdevfreelance11-u/Inrar/releases/tag/v0.1.0).
 
 ## Building from source
 
 Requirements:
 
-- Node.js 18 or newer
+- Node.js 22 or newer (LTS)
 - Rust 1.90 or newer with the `msvc` target on Windows
 - Visual Studio Build Tools with the C++ workload
 - WebView2 runtime (installed by the NSIS installer when allowed)
@@ -106,11 +112,39 @@ sudo apt-get install -y \
 
 It runs on a manual workflow dispatch or when a `v*` tag is pushed. Each platform's files are uploaded as a temporary GitHub Actions artifact, and tagged builds are also published as permanent assets on the GitHub Release for that tag. macOS DMGs are unsigned unless signing/notarization secrets are configured.
 
+A second workflow, `.github/workflows/build-and-store-setups.yml`, builds the installers and copies them into the `setups/` folder on `main`, which is what the download portal links to. Both workflows use Node.js 22 and Node 24-compatible actions (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`).
+
+### Build installers with one command
+
+With the [GitHub CLI](https://cli.github.com/) installed and authenticated (`gh auth login`), one command builds every installer on GitHub's runners:
+
+```bash
+# All platforms: Windows .exe, Linux .AppImage/.deb, macOS .dmg (arm64 + x64)
+gh workflow run "Build installers" -f platform=all
+```
+
+Pick a single platform with `-f platform=windows`, `-f platform=linux`, `-f platform=macos` or `-f platform=linux-mac`. Follow the run and download the installers with:
+
+```bash
+gh run list --workflow "Build installers" --limit 1
+gh run watch <run-id>
+gh run download <run-id>
+```
+
+Without the CLI, open **Actions → Build installers → Run workflow** on GitHub and choose the platform.
+
+To build and publish a permanent GitHub Release in one step, push a version tag:
+
+```bash
+git tag v0.1.1
+git push origin v0.1.1
+```
+
 ## Installer integration
 
 The NSIS installer shows an **Associate InRar with these archive types** page. All associations and the **Add to Explorer right-click menu** option are checked by default.
 
-Registered associations: `.zip`, `.rar`, `.7z`, `.tar`, `.gz`, `.tgz`, `.bz2`, `.tbz2`, `.xz`, `.txz`, `.zst`, `.tzst`, `.iso`, `.cab` and `.jar`. Each association uses the InRar icon embedded in the executable (Tauri's `fileAssociations` schema does not have an `icon` field, so the icon is registered by the NSIS template).
+Registered associations: `.zip`, `.rar`, `.7z`, `.tar`, `.gz`, `.tgz`, `.bz2`, `.tbz2`, `.xz`, `.txz`, `.zst`, `.tzst`, `.iso`, `.cab` and `.jar`. Each association uses the InRar icon embedded in the executable (Tauri's `fileAssociations` schema does not have an `icon` field, so the icon is registered by the NSIS template). ISO images use a dedicated `iso.ico` installed next to the executable, generated from the same artwork as the multi-resolution app icon (16-256 px in `icon.ico`, 16-1024 px in `icon.icns`).
 
 Explorer commands added when the option is selected:
 
@@ -134,7 +168,9 @@ The uninstaller removes the associations, context-menu entries and saved integra
 src/                 React/TypeScript user interface
 src-tauri/src/       Rust commands and archive engine
 src-tauri/windows/   Custom NSIS installer template
-src-tauri/icons/     Application icons
+src-tauri/icons/     Multi-resolution application icons (16-1024 px) and iso.ico
+icons/               Source artwork for the application icon
+setups/              Installers published by GitHub Actions
 ```
 
 ## License
