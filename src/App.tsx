@@ -104,6 +104,7 @@ export function App(): JSX.Element {
   const passwordResolverRef = useRef<((value: string | null) => void) | null>(null);
   const modalRef = useRef<ModalState | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
+  const progressStartTimeRef = useRef<number>(0);
   const findInputRef = useRef<HTMLInputElement>(null);
   const openArchiveRef = useRef<(path: string) => Promise<void>>(async () => undefined);
   const runExtractRef = useRef<(result: ExtractModalResult, explicitOutput?: string) => Promise<void>>(
