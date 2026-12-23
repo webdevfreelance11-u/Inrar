@@ -1,0 +1,41 @@
+[package]
+name = "inrar"
+version = "0.1.0"
+description = "A free, open-source archive manager like WinRAR"
+authors = ["you"]
+license = "MIT"
+repository = ""
+default-run = "inrar"
+edition = "2021"
+rust-version = "1.90"
+
+[build-dependencies]
+tauri-build = { version = "2.0.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.0.0", features = [] }
+tauri-plugin-dialog = "2.0.0"
+tauri-plugin-fs = "2.0.0"
+tauri-plugin-shell = "2.0.0"
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zip = { version = "2", features = ["aes-crypto"] }
+tar = "0.4"
+flate2 = "1.0"
+xz2 = "0.1"
+bzip2 = "0.4"
+zstd = "0.13"
+unrar = "0.5"
+sevenz-rust = { version = "0.6", features = ["compress", "aes256", "bzip2", "zstd"] }
+walkdir = "2.4"
+anyhow = "1.0"
+chrono = "0.4"
+crc32fast = "1.4"
+
+[features]
+# this feature is used for allowed app to build with custom protocol
+# disabled by default unless inline code used
+# would be better to place in f# PR build? no - tauri conf
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
