@@ -393,7 +393,7 @@ export function App(): JSX.Element {
       progressStartTimeRef.current = Date.now();
       return jobId;
     },
-    [setStatus],
+    [setStatus, progressStartTimeRef],
   );
 
   const finishJob = useCallback(
@@ -408,7 +408,7 @@ export function App(): JSX.Element {
         progressStartTimeRef.current = 0;
       }
     },
-    [setStatus],
+    [setStatus, progressStartTimeRef],
   );
 
   const handleProgressCancel = useCallback((): void => {
