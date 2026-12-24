@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for the main window of InRar",
-  "windows": ["main"],
+  "windows": ["main", "archive-*"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",

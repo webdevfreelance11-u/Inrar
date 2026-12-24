@@ -77,9 +77,10 @@ pub async fn set_archive_password(
     archive_path: String,
     old_password: String,
     new_password: String,
+    job_id: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        engine::set_password(&archive_path, &old_password, &new_password, &app)
+        engine::set_password(&archive_path, &old_password, &new_password, &job_id, &app)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -92,9 +93,10 @@ pub async fn delete_entries(
     archive_path: String,
     entries: Vec<String>,
     password: String,
+    job_id: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        engine::delete(&archive_path, entries, &password, &app)
+        engine::delete(&archive_path, entries, &password, &job_id, &app)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -108,9 +110,10 @@ pub async fn rename_entry(
     from: String,
     to: String,
     password: String,
+    job_id: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        engine::rename(&archive_path, &from, &to, &password, &app)
+        engine::rename(&archive_path, &from, &to, &password, &job_id, &app)
     })
     .await
     .map_err(|e| e.to_string())?

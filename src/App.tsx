@@ -18,6 +18,7 @@ import {
   listenProgress,
   listenStartupActions,
   listArchive,
+  openArchiveWindow,
   openEntry,
   openPath,
   renameEntry,
@@ -101,6 +102,8 @@ export function App(): JSX.Element {
   const archivePathRef = useRef<string | null>(null);
   const archiveStackRef = useRef<string[]>([]);
   const passwordRef = useRef("");
+  /** Archive this window is currently loading, so a second one gets its own window. */
+  const openingRef = useRef<string | null>(null);
   const passwordResolverRef = useRef<((value: string | null) => void) | null>(null);
   const modalRef = useRef<ModalState | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
@@ -223,12 +226,25 @@ export function App(): JSX.Element {
       const list = await withPasswordRetry((value) => listArchive(path, value));
       if (!list) return;
 
+      // Reloading the same archive (after delete, add, rename…) keeps the open
+      // folder, or its nearest parent if that folder no longer exists.
+      const reload = archivePathRef.current === path;
       archivePathRef.current = path;
       setArchivePath(path);
       setEntries(list);
-      setCurrentPath([]);
+      setCurrentPath((current) => {
+        if (!reload) return [];
+        const names = list.map((entry) => entry.path.replace(/\\/g, "/"));
+        let depth = current.length;
+        while (depth > 0) {
+          const folder = `${current.slice(0, depth).join("/")}/`;
+          if (names.some((name) => name.startsWith(folder))) break;
+          depth -= 1;
+        }
+        return current.slice(0, depth);
+      });
       setSelectedKeys(new Set());
-      setFindQuery("");
+      if (!reload) setFindQuery("");
 
       let details: ArchiveInfo | null = null;
       try {
@@ -246,9 +262,18 @@ export function App(): JSX.Element {
   );
 
   const openArchive = useCallback(
-    (path: string): Promise<void> => {
+    async (path: string): Promise<void> => {
+      const current = archivePathRef.current ?? openingRef.current;
+      if (current && current !== path) {
+        await openArchiveWindow(path).catch((error: unknown) =>
+          reportError("Could not open a new window", error),
+        );
+        return;
+      }
+      openingRef.current = path;
       replaceArchiveStack([]);
-      return loadEntries(path).catch((error: unknown) => reportError("Could not open archive", error));
+      await loadEntries(path).catch((error: unknown) => reportError("Could not open archive", error));
+      openingRef.current = null;
     },
     [loadEntries, replaceArchiveStack, reportError],
   );
@@ -321,7 +346,7 @@ export function App(): JSX.Element {
     );
     register(
       listenProgress((payload) => {
-        if (disposed) return;
+        if (disposed || payload.job_id !== currentJobIdRef.current) return;
         setProgress(payload);
         if (payload.job_id === currentJobIdRef.current) {
           // Update status for all phases, not just non-running
@@ -497,6 +522,13 @@ export function App(): JSX.Element {
         return;
       }
 
+      const current = archivePathRef.current ?? openingRef.current;
+      if (current && current !== path) {
+        await openArchiveWindow(path, action).catch((error: unknown) =>
+          reportError("Could not open a new window", error),
+        );
+        return;
+      }
       await openArchive(path);
       if (archivePathRef.current !== path) return;
 
@@ -515,7 +547,7 @@ export function App(): JSX.Element {
         destination,
       );
     },
-    [openArchive, setStatus],
+    [openArchive, reportError, setStatus],
   );
   contextCommandRef.current = handleContextCommand;
 
@@ -547,8 +579,9 @@ export function App(): JSX.Element {
           return;
         }
         finishJob(message || `Created ${archiveName(output)}`);
+        const sameWindow = !archivePathRef.current || archivePathRef.current === output;
         await openArchive(output);
-        if (result.prefix) setCurrentPath(pathParts(result.prefix));
+        if (sameWindow && result.prefix) setCurrentPath(pathParts(result.prefix));
       } catch (error) {
         currentJobIdRef.current = null;
         setModal(null);
@@ -584,10 +617,10 @@ export function App(): JSX.Element {
         return;
       }
       setModal(null);
-      beginJob("Protecting archive…");
+      const jobId = beginJob("Protecting archive…");
       try {
         const message = await withPasswordRetry((oldPassword) =>
-          setArchivePassword(archive, oldPassword, newPassword),
+          setArchivePassword(archive, oldPassword, newPassword, jobId),
         );
         if (message === null) {
           finishJob("Archive password change cancelled.");
@@ -692,22 +725,23 @@ export function App(): JSX.Element {
       setStatus("Select entries to delete.");
       return;
     }
-    // Save current path to restore after deletion (prevents view from going to first page)
-    const currentPathBackup = currentPath;
     const paths = selectedEntries.map((entry) => entry.path);
     const jobId = beginJob("Deleting…");
     try {
-      const message = await withPasswordRetry((value) => deleteEntries(archive, paths, value));
-      finishJob(message || `Deleted ${paths.length} entry(ies).`);
-      setStatus(message || `Deleted ${paths.length} entry(ies).`);
-      // Restore current path to keep view on current page
-      if (currentPathBackup) setCurrentPath(currentPathBackup);
+      const message = await withPasswordRetry((value) => deleteEntries(archive, paths, value, jobId));
+      if (message === null) {
+        finishJob("Delete cancelled.");
+        return;
+      }
+      finishJob(message);
+      await loadEntries(archive);
+      setStatus(`Deleted ${paths.length} entry(ies).`);
     } catch (error) {
       currentJobIdRef.current = null;
       setModal(null);
       reportError("Delete failed", error);
     }
-  }, [beginJob, finishJob, reportError, selectedEntries, setStatus, withPasswordRetry, currentPath]);
+  }, [beginJob, finishJob, loadEntries, reportError, selectedEntries, setStatus, withPasswordRetry]);
 
   const runRename = useCallback(
     async (name: string): Promise<void> => {
@@ -719,16 +753,23 @@ export function App(): JSX.Element {
       if (parts.length === 0) return;
       parts[parts.length - 1] = name;
       const to = joinPath(parts) + (row.kind === "folder" ? "/" : "");
+      const jobId = beginJob("Renaming…");
       try {
-        const message = await withPasswordRetry((value) => renameEntry(archive, from, to, value));
-        if (message === null) return;
-        setStatus(message || `Renamed to ${name}.`);
-        await loadEntries().catch((error: unknown) => reportError("Could not refresh archive", error));
+        const message = await withPasswordRetry((value) => renameEntry(archive, from, to, value, jobId));
+        if (message === null) {
+          finishJob("Rename cancelled.");
+          return;
+        }
+        finishJob(message);
+        await loadEntries(archive);
+        setStatus(`Renamed to ${name}.`);
       } catch (error) {
+        currentJobIdRef.current = null;
+        setModal(null);
         reportError("Rename failed", error);
       }
     },
-    [loadEntries, reportError, selectedRows, setStatus, withPasswordRetry],
+    [beginJob, finishJob, loadEntries, reportError, selectedRows, setStatus, withPasswordRetry],
   );
 
   const runFindAll = useCallback(async (): Promise<void> => {

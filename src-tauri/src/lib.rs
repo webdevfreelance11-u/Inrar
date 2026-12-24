@@ -2,6 +2,8 @@ pub mod archive;
 pub mod commands;
 
 use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
@@ -23,7 +25,7 @@ enum StartupAction {
 /// The frontend drains this queue once it is ready and whenever the
 /// single-instance plugin notifies the running window about a new launch.
 #[derive(Default)]
-struct PendingStartupActions(Mutex<Vec<StartupAction>>);
+struct PendingStartupActions(Mutex<HashMap<String, Vec<StartupAction>>>);
 
 fn actions_from_values(values: Vec<String>) -> Vec<StartupAction> {
     let mut values = values.into_iter().peekable();
@@ -59,29 +61,63 @@ fn queue_actions(app: &tauri::AppHandle, actions: Vec<StartupAction>) {
     if actions.is_empty() {
         return;
     }
-    match app.try_state::<PendingStartupActions>() {
-        Some(pending) => match pending.0.lock() {
-            Ok(mut queue) => queue.extend(actions),
-            Err(err) => {
-                eprintln!("InRar: startup action lock poisoned: {}", err);
-                return;
-            }
-        },
-        None => {
-            eprintln!("InRar: startup action state is not registered");
+    // Hand the actions to one window only ("main" may already be closed).
+    let label = if app.get_webview_window("main").is_some() {
+        "main".to_string()
+    } else {
+        app.webview_windows().into_keys().next().unwrap_or_else(|| "main".to_string())
+    };
+    match app.state::<PendingStartupActions>().0.lock() {
+        Ok(mut queue) => queue.entry(label.clone()).or_default().extend(actions),
+        Err(err) => {
+            eprintln!("InRar: startup action lock poisoned: {}", err);
             return;
         }
     }
-    if let Err(err) = app.emit("startup-actions", ()) {
+    if let Err(err) = app.emit_to(label.as_str(), "startup-actions", ()) {
         eprintln!("InRar: failed to notify the window about startup actions: {}", err);
     }
 }
 
 #[tauri::command]
-fn take_startup_actions(app: tauri::AppHandle) -> Result<Vec<StartupAction>, String> {
-    let pending = app.state::<PendingStartupActions>();
+fn take_startup_actions(window: tauri::WebviewWindow) -> Result<Vec<StartupAction>, String> {
+    let pending = window.state::<PendingStartupActions>();
     let mut queue = pending.0.lock().map_err(|err| err.to_string())?;
-    Ok(queue.drain(..).collect())
+    Ok(queue.remove(window.label()).unwrap_or_default())
+}
+
+/// Open another archive in its own window. Must stay `async`: creating a window
+/// from a synchronous command deadlocks on Windows.
+#[tauri::command]
+async fn open_archive_window(
+    app: tauri::AppHandle,
+    path: String,
+    action: Option<String>,
+) -> Result<(), String> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let label = format!("archive-{}", number);
+    let queued = match action.as_deref() {
+        Some("extract-here") => StartupAction::Command(ContextCommand { action: "extract-here", path }),
+        Some("extract-to") => StartupAction::Command(ContextCommand { action: "extract-to", path }),
+        _ => StartupAction::OpenFile(path),
+    };
+    app.state::<PendingStartupActions>()
+        .0
+        .lock()
+        .map_err(|err| err.to_string())?
+        .insert(label.clone(), vec![queued]);
+
+    let offset = 40.0 + (number % 8) as f64 * 30.0;
+    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App("index.html".into()))
+        .title("InRar")
+        .inner_size(1000.0, 680.0)
+        .min_inner_size(780.0, 520.0)
+        .position(offset, offset)
+        .decorations(false)
+        .build()
+        .map_err(|err| err.to_string())?;
+    Ok(())
 }
 
 fn focus_main_window(app: &tauri::AppHandle) {
@@ -114,6 +150,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             take_startup_actions,
+            open_archive_window,
             commands::list_archive,
             commands::archive_info,
             commands::extract_archive,

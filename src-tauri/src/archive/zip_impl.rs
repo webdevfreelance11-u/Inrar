@@ -1,4 +1,6 @@
-use crate::archive::engine::{collect_sources, crc_hex, total_source_size, ProgressReader};
+use crate::archive::engine::{
+    collect_sources, crc_hex, total_source_size, ProgressReader, SourceFile,
+};
 use crate::archive::model::FileEntry;
 use crate::archive::progress::Progress;
 use crate::archive::safe::{clean_relative, copy_stream, open_target, safe_join};
@@ -6,8 +8,9 @@ use anyhow::{bail, Context, Result};
 use crc32fast::Hasher;
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use zip::write::FileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -88,6 +91,8 @@ fn matches_selected(selected: &[String], name: &str) -> bool {
 }
 
 pub fn list(path: &str, password: Option<&str>) -> Result<Vec<FileEntry>> {
+    // A journal that is still in use belongs to a running "Add"; leave it alone.
+    let _ = recover(path);
     let file = File::open(path)?;
     let mut archive = ZipArchive::new(file).with_context(|| "Not a valid ZIP archive")?;
     let mut entries = Vec::new();
@@ -165,6 +170,183 @@ pub fn create(
     Ok(())
 }
 
+/// Only one change at a time per archive, even across several windows.
+static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+struct WriteLock(PathBuf);
+
+impl WriteLock {
+    fn take(path: &str) -> Result<Self> {
+        let key = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        if busy.contains(&key) {
+            bail!("This archive is being changed by another operation. Please wait.");
+        }
+        busy.push(key.clone());
+        Ok(Self(key))
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p != &self.0);
+    }
+}
+
+fn sidecar(path: &str, suffix: &str) -> PathBuf {
+    PathBuf::from(format!("{}{}", path, suffix))
+}
+
+const JOURNAL_MAGIC: &[u8; 8] = b"INRARJ01";
+const GUARD: u64 = 64;
+
+/// Before appending in place, save the only bytes that get overwritten (the
+/// ZIP index at the end of the file) so the archive can always be restored.
+fn write_journal(path: &str, index_start: u64) -> Result<()> {
+    let mut file = File::open(path)?;
+    let guard_start = index_start.saturating_sub(GUARD);
+    file.seek(SeekFrom::Start(guard_start))?;
+    let mut saved = Vec::new();
+    file.read_to_end(&mut saved)?;
+
+    let part = sidecar(path, ".inrar-journal.part");
+    let mut journal = File::create(&part)?;
+    journal.write_all(JOURNAL_MAGIC)?;
+    journal.write_all(&index_start.to_le_bytes())?;
+    journal.write_all(&saved)?;
+    journal.sync_all()?;
+    drop(journal);
+    fs::rename(&part, sidecar(path, ".inrar-journal"))?;
+    Ok(())
+}
+
+fn restore_journal(path: &str) -> Result<()> {
+    let journal_path = sidecar(path, ".inrar-journal");
+    let data = fs::read(&journal_path)?;
+    if data.len() < 16 || &data[..8] != JOURNAL_MAGIC {
+        bail!("Damaged recovery file: {}", journal_path.display());
+    }
+    let index_start = u64::from_le_bytes(data[8..16].try_into()?);
+    let saved = &data[16..];
+    let guard_len = index_start.min(GUARD) as usize;
+    let guard_start = index_start - guard_len as u64;
+
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut current = vec![0u8; guard_len];
+    file.seek(SeekFrom::Start(guard_start))?;
+    file.read_exact(&mut current)?;
+    if saved.len() < guard_len || current != saved[..guard_len] {
+        bail!("Recovery file does not match this archive: {}", journal_path.display());
+    }
+    file.seek(SeekFrom::Start(guard_start))?;
+    file.write_all(saved)?;
+    file.set_len(guard_start + saved.len() as u64)?;
+    file.sync_all()?;
+    fs::remove_file(journal_path)?;
+    Ok(())
+}
+
+/// Repair an archive if the app or the computer stopped during an "Add".
+fn recover(path: &str) -> Result<()> {
+    if sidecar(path, ".inrar-journal").exists() {
+        let _lock = WriteLock::take(path)?;
+        restore_journal(path)?;
+    }
+    Ok(())
+}
+
+/// File wrapper used while copying entries: supports Cancel and progress.
+struct Tracked<'a> {
+    file: File,
+    progress: &'a mut Progress,
+    written: u64,
+    report: bool,
+}
+
+impl Write for Tracked<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(buf)?;
+        self.written += n as u64;
+        let done = if self.report { self.written } else { 0 };
+        self.progress
+            .tick(done, "Updating archive")
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Seek for Tracked<'_> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+/// Copy one entry into the new archive. Plain entries are copied byte for byte.
+/// The ZIP library cannot do that safely for encrypted entries, so those are
+/// decrypted and encrypted again.
+fn copy_entry<W: Write + Seek>(
+    archive: &mut ZipArchive<File>,
+    writer: &mut ZipWriter<W>,
+    index: usize,
+    name: &str,
+    password: Option<&str>,
+) -> Result<()> {
+    let entry = archive.by_index_raw(index)?;
+    if !entry.encrypted() {
+        if entry.name() == name {
+            writer.raw_copy_file(entry)?;
+        } else {
+            writer.raw_copy_file_rename(entry, name)?;
+        }
+        return Ok(());
+    }
+    drop(entry);
+    if password.is_none() {
+        bail!("PASSWORD_REQUIRED");
+    }
+    let mut entry = open_file(archive, index, password)?;
+    let mut opts = options_for(entry.compression(), password);
+    if let Some(time) = entry.last_modified() {
+        opts = opts.last_modified_time(time);
+    }
+    if is_dir_name(entry.name()) {
+        writer.add_directory(name, opts)?;
+    } else {
+        writer.start_file(name, opts)?;
+        copy_stream(&mut entry, writer)?;
+    }
+    Ok(())
+}
+
+fn add_sources<W: Write + Seek>(
+    writer: &mut ZipWriter<W>,
+    sources: &[SourceFile],
+    folders: &[String],
+    password: Option<&str>,
+    progress: &mut Progress,
+) -> Result<()> {
+    let opts = options(6, password);
+    for folder in folders {
+        writer.add_directory(folder.as_str(), opts)?;
+    }
+    let mut done = 0u64;
+    for source in sources.iter().filter(|s| !s.is_dir) {
+        progress.check_cancelled()?;
+        let input = File::open(&source.full_path)?;
+        writer.start_file(source.entry_name.as_str(), opts)?;
+        let mut reader = ProgressReader::new(input, progress, source.entry_name.clone(), done);
+        copy_stream(&mut reader, writer)?;
+        done += source.size;
+    }
+    Ok(())
+}
+
+/// Add files to a ZIP. New names are written straight to the end of the
+/// archive, so existing data is neither read nor recompressed. Only when a file
+/// is being replaced is the archive rebuilt (by copying the packed bytes).
 pub fn append(
     output: &str,
     paths: &[String],
@@ -172,99 +354,113 @@ pub fn append(
     prefix: &str,
     progress: &mut Progress,
 ) -> Result<()> {
-    let input_path = PathBuf::from(output);
-    let temp_path = input_path.with_extension("inrar.tmp");
-    let mut new_sources = collect_sources(paths)?;
-    for source in &mut new_sources {
-        source.entry_name = with_prefix(prefix, &source.entry_name);
+    recover(output)?;
+    let _lock = WriteLock::take(output)?;
+
+    let mut sources = collect_sources(paths)?;
+    for source in &mut sources {
+        source.entry_name =
+            crate::archive::safe::normalize_entry_name(&with_prefix(prefix, &source.entry_name));
     }
 
-    let mut new_names = HashSet::new();
-    for source in &new_sources {
-        if !source.is_dir {
-            new_names.insert(crate::archive::safe::normalize_entry_name(&source.entry_name));
-        }
-    }
-
-    let archive_file = File::open(&input_path)?;
-    let mut archive = ZipArchive::new(archive_file)?;
-    let mut existing_names = HashSet::new();
+    let mut archive = ZipArchive::new(File::open(output)?)?;
+    let index_start = archive.central_directory_start();
+    let mut existing = HashSet::new();
     for i in 0..archive.len() {
         let name = archive.by_index_raw(i)?.name().to_string();
-        let normalized = crate::archive::safe::normalize_entry_name(&name);
-        existing_names.insert(normalized.clone());
-        existing_names.insert(normalized.trim_end_matches('/').to_string());
+        existing.insert(crate::archive::safe::normalize_entry_name(&name));
     }
 
-    let mut file = File::create(&temp_path)?;
-    let mut writer = ZipWriter::new(&mut file);
-    let opts = options(6, password);
-    let mut done = 0u64;
-
-    for i in 0..archive.len() {
-        let entry = open_file(&mut archive, i, password)?;
-        let name = entry.name().to_string();
-        let normalized = crate::archive::safe::normalize_entry_name(&name);
-        // Only replace files the user is explicitly re-adding. Existing folders
-        // and their contents are merged, never discarded.
-        let replaced = new_names.contains(&normalized);
-        if replaced {
-            continue;
-        }
-        let method = entry.compression();
-        let is_dir = is_dir_name(entry.name());
-        let entry_size = entry.size();
-        drop(entry);
-        // Re-open to avoid holding a borrow on `archive` while writing.
-        let mut entry = open_file(&mut archive, i, password)?;
-        let opts = options_for(method, password);
-        if is_dir {
-            writer.add_directory(entry.name(), opts)?;
-        } else {
-            writer.start_file(entry.name(), opts)?;
-            let mut reader = ProgressReader::new(&mut entry, progress, name.clone(), done);
-            copy_stream(&mut reader, &mut writer)?;
-            done += entry_size;
+    // Folders that do not exist yet.
+    let mut folders = Vec::new();
+    let mut wanted = Vec::new();
+    let mut parent = String::new();
+    for part in clean_prefix(prefix).split('/').filter(|p| !p.is_empty()) {
+        parent.push_str(part);
+        parent.push('/');
+        wanted.push(parent.clone());
+    }
+    wanted.extend(
+        sources
+            .iter()
+            .filter(|s| s.is_dir)
+            .map(|s| format!("{}/", s.entry_name.trim_end_matches('/'))),
+    );
+    for folder in wanted {
+        if !existing.contains(&folder) && !folders.contains(&folder) {
+            folders.push(folder);
         }
     }
 
-    // Make sure the destination folder exists and any new files are inserted
-    // beside the archive's current contents instead of replacing them.
-    let mut folder = String::new();
-    for part in clean_prefix(prefix).split('/').filter(|part| !part.is_empty()) {
-        if !folder.is_empty() {
-            folder.push('/');
-        }
-        folder.push_str(part);
-        let dir_name = format!("{}/", folder);
-        let existing = existing_names.contains(&folder) || existing_names.contains(&dir_name);
-        if !existing {
-            writer.add_directory(&dir_name, opts)?;
-            existing_names.insert(folder.clone());
-            existing_names.insert(dir_name);
-        }
+    let replaced: HashSet<String> = sources
+        .iter()
+        .filter(|s| !s.is_dir && existing.contains(&s.entry_name))
+        .map(|s| s.entry_name.clone())
+        .collect();
+
+    if replaced.is_empty() {
+        drop(archive);
+        write_journal(output, index_start)?;
+        let result = (|| -> Result<()> {
+            let file = fs::OpenOptions::new().read(true).write(true).open(output)?;
+            let mut writer = ZipWriter::new_append(file)?;
+            add_sources(&mut writer, &sources, &folders, password, progress)?;
+            writer.finish()?.sync_all()?;
+            Ok(())
+        })();
+        return match result {
+            Ok(()) => {
+                fs::remove_file(sidecar(output, ".inrar-journal"))?;
+                Ok(())
+            }
+            Err(err) => {
+                restore_journal(output).context("Could not restore the archive")?;
+                progress.check_cancelled()?;
+                Err(err)
+            }
+        };
     }
 
-    for source in &new_sources {
-        if source.is_dir {
-            let dir_name = if is_dir_name(&source.entry_name) {
-                source.entry_name.clone()
-            } else {
-                format!("{}/", source.entry_name.trim_end_matches(['/', '\\']))
-            };
-            writer.add_directory(&dir_name, opts)?;
-        } else {
-            let input = File::open(&source.full_path)?;
-            let mut reader = ProgressReader::new(input, progress, source.entry_name.clone(), done);
-            writer.start_file(&source.entry_name, opts)?;
-            copy_stream(&mut reader, &mut writer)?;
-            done += source.size;
+    let temp = sidecar(output, ".inrar.tmp");
+    let result = (|| -> Result<()> {
+        let tracked = Tracked {
+            file: File::create(&temp)?,
+            progress: &mut *progress,
+            written: 0,
+            report: false,
+        };
+        let mut writer = ZipWriter::new(tracked);
+        writer.set_raw_comment(archive.comment().to_vec().into_boxed_slice());
+        for i in 0..archive.len() {
+            let name = archive.by_index_raw(i)?.name().to_string();
+            if !replaced.contains(&crate::archive::safe::normalize_entry_name(&name)) {
+                copy_entry(&mut archive, &mut writer, i, &name, password)?;
+            }
         }
+        // Stop reporting through the writer; new files report their own bytes.
+        let mut file = writer.finish()?.file;
+        file.flush()?;
+        drop(file);
+        let file = fs::OpenOptions::new().read(true).write(true).open(&temp)?;
+        let mut writer = ZipWriter::new_append(file)?;
+        add_sources(&mut writer, &sources, &folders, password, progress)?;
+        writer.finish()?.sync_all()?;
+        Ok(())
+    })();
+    drop(archive);
+    if result.is_err() {
+        progress.check_cancelled()?; // report "Cancelled", not an I/O error
     }
-    writer.finish()?;
-    drop(file);
-    fs::rename(&temp_path, &input_path)?;
-    Ok(())
+    finish_temp(result, &temp, output)
+}
+
+/// Swap the finished temporary file in; on any failure keep the original.
+fn finish_temp(result: Result<()>, temp: &Path, path: &str) -> Result<()> {
+    let result = result.and_then(|_| fs::rename(temp, path).map_err(Into::into));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
 }
 
 pub fn extract(
@@ -336,7 +532,8 @@ pub fn test(path: &str, password: Option<&str>, progress: &mut Progress) -> Resu
         done += file_done;
         tested += 1;
         let actual = hasher.finalize();
-        if actual != entry.crc32() {
+        // AES (AE-2) entries store no CRC; their data is verified while reading.
+        if actual != entry.crc32() && !(entry.crc32() == 0 && password.is_some()) {
             failures.push(format!(
                 "{}: CRC mismatch (expected {:08X}, got {:08X})",
                 name,
@@ -354,46 +551,51 @@ pub fn test(path: &str, password: Option<&str>, progress: &mut Progress) -> Resu
     })
 }
 
+/// Rebuild the archive, keeping entries for which `transform` returns a name.
+/// Unencrypted entries are not recompressed.
 fn rewrite(
     path: &str,
     mut transform: impl FnMut(&str) -> Option<String>,
-    read_password: Option<&str>,
-    write_password: Option<&str>,
+    password: Option<&str>,
     progress: &mut Progress,
 ) -> Result<()> {
-    let input_path = PathBuf::from(path);
-    let temp_path = input_path.with_extension("inrar.tmp");
-    let original = File::open(&input_path)?;
-    let mut archive = ZipArchive::new(original)?;
-    let mut file = File::create(&temp_path)?;
-    let mut writer = ZipWriter::new(&mut file);
+    recover(path)?;
+    let _lock = WriteLock::take(path)?;
+    let temp = sidecar(path, ".inrar.tmp");
+    let mut archive = ZipArchive::new(File::open(path)?)?;
 
+    let mut plan = Vec::new();
+    let mut total = 0u64;
     for i in 0..archive.len() {
-        let entry = open_file(&mut archive, i, read_password)?;
-        let old_name = entry.name().to_string();
-        let new_name = match transform(&old_name) {
-            Some(name) => name,
-            None => continue,
-        };
-        let method = entry.compression();
-        let is_dir = is_dir_name(&old_name);
-        let opts = options_for(method, write_password);
-        drop(entry);
-
-        let mut entry = open_file(&mut archive, i, read_password)?;
-        if is_dir {
-            writer.add_directory(&new_name, opts)?;
-        } else {
-            writer.start_file(&new_name, opts)?;
-            let mut reader = ProgressReader::new(&mut entry, progress, new_name.clone(), 0);
-            copy_stream(&mut reader, &mut writer)?;
+        let entry = archive.by_index_raw(i)?;
+        let old = entry.name().to_string();
+        if let Some(new) = transform(&old) {
+            total += entry.compressed_size();
+            plan.push((i, new));
         }
-        progress.tick(i as u64 + 1, &new_name)?;
     }
-    writer.finish()?;
-    drop(file);
-    fs::rename(&temp_path, &input_path)?;
-    Ok(())
+    progress.set_total(total);
+
+    let result = (|| -> Result<()> {
+        let tracked = Tracked {
+            file: File::create(&temp)?,
+            progress: &mut *progress,
+            written: 0,
+            report: true,
+        };
+        let mut writer = ZipWriter::new(tracked);
+        writer.set_raw_comment(archive.comment().to_vec().into_boxed_slice());
+        for (i, new) in plan {
+            copy_entry(&mut archive, &mut writer, i, &new, password)?;
+        }
+        writer.finish()?.file.sync_all()?;
+        Ok(())
+    })();
+    drop(archive);
+    if result.is_err() {
+        progress.check_cancelled()?; // report "Cancelled", not an I/O error
+    }
+    finish_temp(result, &temp, path)
 }
 
 /// Re-encrypt every ZIP entry with `new_password` (or remove encryption when
@@ -404,13 +606,48 @@ pub fn set_password(
     new_password: Option<&str>,
     progress: &mut Progress,
 ) -> Result<()> {
-    rewrite(
-        path,
-        |name| Some(name.to_string()),
-        old_password,
-        new_password,
-        progress,
-    )
+    recover(path)?;
+    let _lock = WriteLock::take(path)?;
+    let temp = sidecar(path, ".inrar.tmp");
+    let mut archive = ZipArchive::new(File::open(path)?)?;
+    let mut total = 0u64;
+    for i in 0..archive.len() {
+        total += archive.by_index_raw(i)?.size();
+    }
+    progress.set_total(total);
+
+    let result = (|| -> Result<()> {
+        let mut writer = ZipWriter::new(File::create(&temp)?);
+        writer.set_raw_comment(archive.comment().to_vec().into_boxed_slice());
+        let mut done = 0u64;
+        for i in 0..archive.len() {
+            progress.check_cancelled()?;
+            let encrypted = archive.by_index_raw(i)?.encrypted();
+            let mut entry = open_file(&mut archive, i, old_password.filter(|_| encrypted))?;
+            let name = entry.name().to_string();
+            let size = entry.size();
+            let opts = options_for(entry.compression(), new_password);
+            if is_dir_name(&name) {
+                writer.add_directory(name, opts)?;
+            } else {
+                writer.start_file(name.as_str(), opts)?;
+                let mut reader = ProgressReader::new(&mut entry, progress, name.clone(), done);
+                copy_stream(&mut reader, &mut writer)?;
+                done += size;
+            }
+        }
+        writer.finish()?.sync_all()?;
+        Ok(())
+    })();
+    drop(archive);
+    if result.is_err() {
+        progress.check_cancelled()?; // report "Cancelled", not an I/O error
+    }
+    finish_temp(result, &temp, path)
+}
+
+fn entry_key(name: &str) -> String {
+    crate::archive::safe::normalize_entry_name(name).trim_end_matches('/').to_string()
 }
 
 pub fn delete(
@@ -422,21 +659,14 @@ pub fn delete(
     if entries.is_empty() {
         bail!("No files selected for deletion");
     }
-    let targets: Vec<String> = entries
-        .iter()
-        .map(|e| crate::archive::safe::normalize_entry_name(e).trim_end_matches('/').to_string())
-        .collect();
+    let targets: Vec<String> = entries.iter().map(|e| entry_key(e)).collect();
     rewrite(
         path,
         |name| {
-            let name = crate::archive::safe::normalize_entry_name(name).trim_end_matches('/').to_string();
-            if targets.iter().any(|t| name == *t || name.starts_with(&format!("{}/", t))) {
-                None
-            } else {
-                Some(name)
-            }
+            let key = entry_key(name);
+            let gone = targets.iter().any(|t| key == *t || key.starts_with(&format!("{}/", t)));
+            (!gone).then(|| name.to_string())
         },
-        password,
         password,
         progress,
     )
@@ -449,27 +679,29 @@ pub fn rename(
     password: Option<&str>,
     progress: &mut Progress,
 ) -> Result<()> {
-    let from = crate::archive::safe::normalize_entry_name(from).trim_end_matches('/').to_string();
-    let to = crate::archive::safe::normalize_entry_name(to).trim_end_matches('/').to_string();
+    let from = entry_key(from);
+    let to = entry_key(to);
     clean_relative(&to)?;
-    let mut used = false;
+    let prefix = format!("{}/", from);
+    let matches = |name: &str| entry_key(name) == from || entry_key(name).starts_with(&prefix);
+    if !list_names(path)?.iter().any(|n| matches(n)) {
+        bail!("Entry not found in archive: {}", from);
+    }
     rewrite(
         path,
         |name| {
-            let name = crate::archive::safe::normalize_entry_name(name).trim_end_matches('/').to_string();
-            if name == from || name.starts_with(&format!("{}/", from)) {
-                used = true;
-                Some(format!("{}{}", to, name.strip_prefix(&from).unwrap_or("")))
-            } else {
-                Some(name)
+            if !matches(name) {
+                return Some(name.to_string());
             }
+            let normal = crate::archive::safe::normalize_entry_name(name);
+            Some(format!("{}{}", to, normal.strip_prefix(&from).unwrap_or("")))
         },
         password,
-        password,
         progress,
-    )?;
-    if !used {
-        bail!("Entry not found in archive: {}", from);
-    }
-    Ok(())
+    )
+}
+
+fn list_names(path: &str) -> Result<Vec<String>> {
+    let archive = ZipArchive::new(File::open(path)?)?;
+    Ok(archive.file_names().map(str::to_string).collect())
 }

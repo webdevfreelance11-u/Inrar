@@ -1,4 +1,4 @@
-﻿name: Build and store setups
+name: Build and store setups
 
 on:
   workflow_dispatch:
@@ -41,14 +41,10 @@ jobs:
             glob: |
               src-tauri/target/release/bundle/appimage/*.AppImage
               src-tauri/target/release/bundle/deb/*.deb
-          - name: macOS Apple Silicon
+          - name: macOS Universal (Intel + Apple Silicon)
             os: macos-15
-            artifact: macos-arm64
-            glob: src-tauri/target/release/bundle/dmg/*.dmg
-          - name: macOS Intel
-            os: macos-15-intel
-            artifact: macos-x64
-            glob: src-tauri/target/release/bundle/dmg/*.dmg
+            artifact: macos-universal
+            glob: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
 
     steps:
       - uses: actions/checkout@v7
@@ -68,6 +64,8 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2.9.3
         with:
@@ -87,7 +85,9 @@ jobs:
 
       - name: Build macOS
         if: runner.os == 'macOS'
-        run: npm run build:setup:dmg
+        env:
+          LZMA_API_STATIC: '1'
+        run: npm run build:setup:dmg -- --target universal-apple-darwin
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -100,6 +100,8 @@ jobs:
   store-setups:
     name: Store setups in repo folder
     needs: build
+    # Save whatever was built, even if another platform (often macOS) failed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,12 +117,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p setups
-          rm -f setups/* || true
           shopt -s globstar nullglob
+          found=0
           for f in artifacts/**/*; do
             [ -f "$f" ] || continue
-            cp "$f" "setups/$(basename "$f")"
+            name=$(basename "$f")
+            # GitHub rejects files over 100 MB in a repository.
+            if [ "$(stat -c%s "$f")" -ge 100000000 ]; then
+              echo "::warning::$name is over 100 MB; download it from the run's artifacts."
+              continue
+            fi
+            # Replace only older versions of this same installer.
+            old=$(echo "$name" | sed -E 's/_[0-9]+\.[0-9]+\.[0-9]+_/_*_/')
+            rm -f setups/$old
+            cp "$f" "setups/$name"
+            found=1
           done
+          [ "$found" = 1 ] || { echo "::error::No installer was built."; exit 1; }
           ls -la setups
 
       - name: Commit setups folder
@@ -135,4 +148,5 @@ jobs:
             exit 0
           fi
           git commit -m "Update platform setup installers [skip ci]"
+          git pull --rebase origin "$GITHUB_REF_NAME"
           git push

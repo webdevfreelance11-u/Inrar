@@ -34,8 +34,10 @@ export function setArchivePassword(
   archivePath: string,
   oldPassword: string,
   newPassword: string,
+  jobId: string,
 ): Promise<string> {
   return invoke<string>("set_archive_password", {
+    jobId,
     archivePath,
     oldPassword,
     newPassword,
@@ -65,8 +67,10 @@ export function deleteEntries(
   archivePath: string,
   entries: string[],
   password: string,
+  jobId: string,
 ): Promise<string> {
   return invoke<string>("delete_entries", {
+    jobId,
     archivePath,
     entries,
     password,
@@ -78,8 +82,10 @@ export function renameEntry(
   from: string,
   to: string,
   password: string,
+  jobId: string,
 ): Promise<string> {
   return invoke<string>("rename_entry", {
+    jobId,
     archivePath,
     from,
     to,
@@ -97,6 +103,10 @@ export function findEntries(
     query,
     password,
   });
+}
+
+export function openArchiveWindow(path: string, action?: string): Promise<null> {
+  return invoke<null>("open_archive_window", { path, action });
 }
 
 export function cancelJob(jobId: string): Promise<null> {

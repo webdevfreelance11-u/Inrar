@@ -132,7 +132,9 @@ impl<R: Read> Read for ProgressReader<'_, R> {
         let read = self.inner.read(buf)?;
         if read > 0 {
             self.done += read as u64;
-            let _ = self.progress.tick(self.base + self.done, &self.label);
+            self.progress
+                .tick(self.base + self.done, &self.label)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
         Ok(read)
     }
@@ -467,10 +469,11 @@ pub fn set_password(
     path: &str,
     old_password: &str,
     new_password: &str,
+    job_id: &str,
     app: &AppHandle,
 ) -> Result<String> {
     let format = detect_format(path)?;
-    let mut progress = Progress::new(app, "password", "delete");
+    let mut progress = Progress::new(app, job_id, "delete");
     let result = match format {
         Format::Zip | Format::Jar => zip_impl::set_password(
             path,
@@ -500,9 +503,8 @@ pub fn set_password(
     }
 }
 
-pub fn delete(path: &str, entries: Vec<String>, password: &str, app: &AppHandle) -> Result<String> {
-    let mut progress = Progress::new(app, "delete", "delete");
-    progress.set_total(entries.len() as u64);
+pub fn delete(path: &str, entries: Vec<String>, password: &str, job_id: &str, app: &AppHandle) -> Result<String> {
+    let mut progress = Progress::new(app, job_id, "delete");
     let format = detect_format(path)?;
     let result = match format {
         Format::Zip | Format::Jar => zip_impl::delete(path, &entries, password_option(password), &mut progress),
@@ -511,20 +513,20 @@ pub fn delete(path: &str, entries: Vec<String>, password: &str, app: &AppHandle)
             other.display()
         ),
     };
-    if result.is_ok() {
-        progress.finish("done", "Files deleted");
-    } else {
-        progress.finish("error", "Delete failed");
+    match &result {
+        Ok(()) => progress.finish("done", "Files deleted"),
+        Err(err) => progress.finish("error", &err.to_string()),
     }
-    result.map(|_| "Files deleted".to_string())
+    result.map(|_| "Files deleted".to_string()).map_err(password_error)
 }
 
-pub fn rename(path: &str, from: &str, to: &str, password: &str, app: &AppHandle) -> Result<String> {
+pub fn rename(path: &str, from: &str, to: &str, password: &str, job_id: &str, app: &AppHandle) -> Result<String> {
     let format = detect_format(path)?;
     match format {
         Format::Zip | Format::Jar => {
-            let mut progress = Progress::new(app, "rename", "delete");
-            zip_impl::rename(path, from, to, password_option(password), &mut progress)?;
+            let mut progress = Progress::new(app, job_id, "delete");
+            zip_impl::rename(path, from, to, password_option(password), &mut progress)
+                .map_err(password_error)?;
             progress.finish("done", "File renamed");
             Ok("File renamed".to_string())
         }
